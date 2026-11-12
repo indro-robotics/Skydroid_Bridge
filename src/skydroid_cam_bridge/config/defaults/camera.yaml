@@ -1,0 +1,97 @@
+# This file contains the camera settings every camera file starts from; the camera's profile then sets its model values.
+# Read when Add camera, detection, Change model or Reset to defaults builds a camera file.
+name: ''                                # camera name: relay path, MAVLink name and ROS namespace /skydroid/<name> unless the ROS namespace below sets another
+origin:                                 # model defaults this file was built from
+  model: Generic                        # model string of the profile
+  defaults_version: 1                   # defaults version of the profile when this file was built
+profile: generic                        # profile file name under config/profiles, or an absolute path
+ip: 192.168.144.108                     # camera address
+port: 5000                              # port of the camera commands; the gimbal port on a model with a separate camera link
+transport: udp                          # link of the camera commands, udp or tcp
+# camera_port: 8100                     # camera control port, apart from the gimbal link
+# camera_transport: tcp                 # camera control link, udp or tcp
+# identity:                             # unit record the bridge fills; a camera found after a link loss is matched against it
+#   model: C12                          # model the camera reports
+#   last_ip: 192.168.144.108            # address of the last answer
+#   last_seen: '2026-10-26T14:03:11Z'   # UTC time of the last answer
+#   pinned_ip: 192.168.144.108          # address to keep; the camera page offers to write it back when the camera answers elsewhere
+ros:                                    # ROS branch of this camera
+  enabled: true                         # false: no topics, services, parameters, TF frames or images for this camera
+  namespace: ''                         # prefix of the camera topics and services; /skydroid/<name> by default
+  param_prefix: ''                      # prefix of the ROS parameter names of this camera; the camera name by default
+  names: {}                             # topic, service and action names that differ from their default, by default name
+  'off': []                             # default names of the topics, services and actions this camera does not create
+top:                                    # camera command link options
+  header_fallback: true                 # true resends a refused or unanswered command once with the other header case
+  # local_port: 5000                    # bridge port of the camera command link; any free port when absent
+gimbal:                                 # gimbal motion
+  slew_dps: 8.0                         # speed of every angle command, deg/s
+  rate_max_dps: 60.0                    # rate of a full joystick deflection, deg/s
+  rate_zoom_scaled: true                # true divides ROS and autopilot rate commands by the zoom factor
+  rate_cmd_timeout_s: 0.5               # time without a new ROS or autopilot rate command before the gimbal stops, s
+  mount: hoisted                        # gimbal mount the model offers: hoisted, inverted or nose; written by the Mount control
+  # follow_mode: follow                 # Follow or Lock mode last set, follow or lock
+  follow:                               # soft follow of the vehicle heading
+    time_constant_s: 0.0                # time the camera takes to follow a vehicle heading change, s; 0 follows at once
+    deadband_deg: 0.0                   # vehicle heading change the follow ignores, deg
+  track:                                # point the ROS branch tracks
+    min_horiz_m: 2.0                    # below this horizontal distance to the tracked point the gimbal keeps its yaw, m
+tf:                                     # TF frames of this camera
+  base_frame: base_link                 # vehicle body frame; the vehicle attitude and position are read from it; neither is read while it is empty
+  parent_frame: base_link               # frame the gimbal turns in, axes along the vehicle body
+  child_frame: ''                       # frame that turns with the gimbal; <camera>_camera_link by default
+  rangefinder_frame: ''                 # laser rangefinder frame; <camera>_rangefinder by default
+  world_frame: odom                     # world frame of the vehicle position and of tracked points
+  max_age_s: 0.3                        # oldest transform accepted for the vehicle pose and tracked points, s
+  frames:                               # TF frames the bridge publishes
+    child: true                         # true publishes the child frame in the parent frame as the gimbal turns
+    optical: true                       # true publishes the optical frame of each stream in the child frame
+    rangefinder: true                   # true publishes the rangefinder frame in the child frame
+state:                                  # vehicle pose of the ROS branch
+  position_hold_s: 5.0                  # a tracked point keeps its bearing this long after the vehicle pose goes stale, then the gimbal stops, s
+rangefinder:                            # laser rangefinder
+  enabled: false                        # true reads the range every 500 ms; written by the rangefinder switch
+zoom:                                   # continuous zoom
+  continuous_hz: 25.0                   # zoom steps per second while a zoom moves continuously, Hz
+  cmd_timeout_s: 0.5                    # time without a new zoom rate command before the zoom stops, s
+capture:                                # photo capture
+  geotag_on_camera: false               # true tags the photos taken on the camera with the autopilot position
+recording:                              # capture targets of this camera
+  card: true                            # true sends this camera's photos and recordings to its SD card
+  host: false                           # true sends this camera's photos and recordings to System storage
+media:                                  # camera card access of the Media page
+  # port: 2121                          # card server port; absent tries 2121, then 21
+  cache_mb: 500                         # thumbnail cache cap, MB
+ai:                                     # AI channel of the models that have one
+  local_port: 1030                      # port on the bridge for the AI channel of this camera, assigned by the bridge
+  # install_angle_deg: 40               # AI install angle, 20 to 60 deg
+video:                                  # video streams of this camera
+  streams:                              # options per stream; every profile stream runs
+    visible:                            # visible lens stream
+      raw: true                         # true publishes raw images and camera info while ROS is on
+      compressed: true                  # true publishes compressed images and camera info while ROS is on
+      packets: false                    # true publishes the encoded video for Foxglove while ROS is on
+      max_fps: 0.0                      # highest frame rate of the raw and compressed images, fps; 0 publishes every frame
+      optical_frame: ''                 # optical frame of the stream images; <camera>_visible_optical by default
+      forward: true                     # true sends the stream to its receivers; false keeps the receivers
+      sinks: []                         # receivers the stream is forwarded to, each udp://<host>:<port>
+      calibration: ''                   # calibration file name in the calibrations folder; camera info from the field of view by default
+    thermal:                            # thermal lens stream
+      raw: true                         # true publishes raw images and camera info while ROS is on
+      compressed: true                  # true publishes compressed images and camera info while ROS is on
+      packets: false                    # true publishes the encoded video for Foxglove while ROS is on
+      max_fps: 0.0                      # highest frame rate of the raw and compressed images, fps; 0 publishes every frame
+      optical_frame: ''                 # optical frame of the stream images; <camera>_thermal_optical by default
+      forward: true                     # true sends the stream to its receivers; false keeps the receivers
+      sinks: []                         # receivers the stream is forwarded to, each udp://<host>:<port>
+  reliable: false                       # true publishes images with reliable delivery, else best effort
+  rtsp_transport: tcp                   # how the bridge pulls the video from the camera: tcp, udp or auto
+  latency_ms: 0                         # delay added to the received video to absorb network jitter, ms
+  output_encoding: bgr8                 # pixel format of the raw images: bgr8, rgb8, mono8 or bgra8
+mavlink:                                # MAVLink camera and gimbal of this camera
+  enabled: false                        # true links the camera to MAVLink, one camera at a time; set on the Node tab
+  endpoint:                             # autopilot link of this camera
+    port: 14580                         # UDP port the bridge listens on for the autopilot link; set on the Node tab
+  camera_component_id: 100              # camera component id; set on the Node tab
+  gimbal_component_id: 154              # gimbal component id; set on the Node tab
+settings: {}                            # camera settings set from the web UI, ROS or MAVLink; written back at connect where the camera differs

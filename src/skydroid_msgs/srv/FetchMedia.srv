@@ -1,0 +1,9 @@
+# Album keys of camera card files to copy into the camera's pictures or videos folder in the media folder.
+string[] names
+---
+# True when every file was fetched.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# One result per requested file.
+MediaResult[] results

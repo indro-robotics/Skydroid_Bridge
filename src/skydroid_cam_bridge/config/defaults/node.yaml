@@ -1,0 +1,31 @@
+# This file contains the bridge-wide settings; each camera has its own file in the cameras folder.
+# Read by the core service and the ROS and MAVLink adapters at start; the Node tab writes it.
+ros:                                    # ROS adapter
+  enabled: false                        # true runs the ROS adapter
+  domain_id: 0                          # ROS domain of the bridge topics and services, 0 to 101; ROS programs on the same domain discover them
+  local_only: false                     # true keeps the bridge topics and services on this host
+mavlink:                                # MAVLink adapter
+  enabled: false                        # true runs the MAVLink adapter
+  router_conf: ''                       # MAVLink router file the bridge edits; the file of the running router by default
+  router_manage: true                   # true writes the linked camera's block into the router file and restarts the router; false leaves the file to hand edits
+  camera_definition:                    # camera definition file the ground station fetches while any camera has MAVLink on
+    http_port: 8780                     # TCP port of the definition server
+    host: ''                            # address the ground station fetches the definition from; the first network address of the host by default
+discovery:                              # search for cameras that have no camera file
+  enabled: true                         # true searches the subnets at start and every 30 s and adds the cameras found
+  subnets: [192.168.144.0/24]           # subnets searched, also for a known camera after a link loss
+  timeout_s: 0.3                        # time a search waits for camera replies, s, up to 5
+  name_prefix: cam                      # found cameras are named <prefix>_<last-octet>
+control_plane:                          # control socket of the core service
+  path: ''                              # socket path; the standard location by default
+web:                                    # web UI
+  port: 8781                            # TCP port of the web page
+  bind: 0.0.0.0                         # address the web page listens on
+  mjpeg_fps: 10.0                       # preview frame rate cap, frames per second, above 0 and up to 30
+  mjpeg_quality: 70                     # preview JPEG quality, percent, 1 to 100
+recording:                              # pictures and videos saved to System storage
+  folder: ~/skydroid_media              # media folder of every camera: an absolute path or one starting with ~
+  max_mb: 0                             # size cap of the media folder, MB; System storage saving is refused or stopped at it; 0 no cap
+  segment_s: 60                         # video file length, s, 1 to 3600
+  format: mp4                           # video file type: mp4 or mkv
+  min_free_mb: 500                      # free disk space below which System storage saving is refused, MB

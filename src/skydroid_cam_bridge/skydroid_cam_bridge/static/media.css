@@ -1,0 +1,31 @@
+/* The Media page styles lay out the camera folder groups, their storage blocks and tiles, and the viewer. */
+
+.mp-root, .mp-groups { display: grid; gap: 12px; min-width: 0; }
+.mp-folder, .mp-fault { margin: 0; overflow-wrap: anywhere; }
+.mp-group { min-width: 0; }
+.mp-storage { margin: 4px 0 0; font-size: 15px; }
+.mp-storage-block { display: grid; gap: 8px; min-width: 0; }
+.mp-storage-block + .mp-storage-block { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.mp-count { margin-right: auto; }
+.mp-state { margin: 0; padding: 16px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.mp-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.mp-tile { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.mp-tile.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mp-thumb { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 0; background: #000; color: #aab; }
+/* The kind text under the picture is the placeholder until the thumbnail has loaded, and where none loads. */
+.mp-thumb img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.mp-thumb img.loaded { opacity: 1; }
+.mp-thumb-kind { font-size: 13px; }
+.mp-meta { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 8px; min-width: 0; }
+.mp-name { font-size: 13px; font-weight: 600; min-width: 0; }
+.mp-name span { overflow-wrap: anywhere; }
+.mp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mp-viewer { display: grid; gap: 6px; }
+.mp-viewer-frame { background: #000; border-radius: 8px; padding: 8px; }
+.mp-viewer-frame video, .mp-viewer-frame img { display: block; width: 100%; max-height: calc(100vh - 260px); object-fit: contain; }
+.mp-viewer-name { font-weight: 600; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .mp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mp-tools > *, .mp-actions > button { flex: 1 1 auto; }
+}

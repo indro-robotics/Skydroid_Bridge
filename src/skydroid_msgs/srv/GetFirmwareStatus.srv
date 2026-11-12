@@ -1,0 +1,11 @@
+# True also fetches the latest images from the vendor server.
+bool check_server
+---
+# True when the camera answered the version reads.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Camera firmware status.
+FirmwareStatus camera
+# Gimbal firmware status.
+FirmwareStatus gimbal

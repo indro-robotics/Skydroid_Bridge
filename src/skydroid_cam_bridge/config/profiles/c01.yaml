@@ -1,0 +1,44 @@
+# This is the Skydroid C01 electronic gimbal camera profile, for the model string C01.
+# Loaded by profiles.load_profile when a camera file names profile c01.
+model: C01                              # model string the camera answers to MOD r
+defaults_version: 9                     # version of the camera defaults this profile gives; raised on every change to them
+transport:                              # control link for every TOP frame
+  kind: udp                             # udp or tcp
+  port: 5000                            # control port on the camera
+default_ip: 192.168.144.108             # camera IP a new camera file starts with
+axes: [pitch]                           # gimbal axes; commands for an absent axis are refused
+gimbal:                                 # pointing loop
+  control:                              # bridge pointing loop of the point tracking, angle hold and soft follow modes; bridge tuning, not a camera value
+    loop: auto                          # rate, angle or auto: rate with attitude feedback, else angle
+    loop_hz: 25                         # loop tick rate, Hz, 25 to 100
+    kp_pitch: 3.0                       # pitch gain, deg/s per deg of error
+    max_rate_dps: 60                    # largest rate the loop commands, deg/s
+    max_accel_dps2: 200                 # largest change of the loop rate, deg/s2
+    deadband_deg: 0.3                   # on-target tolerance, deg; inside it only the feed-forward goes out
+    latency_s: 0.05                     # command latency the loop predicts across, s
+    resend_s: 1.0                       # angle loop resend period, s
+rate_unit_dps: 0.5                      # rate command unit, deg/s per count
+supports: [PTZ, GSP, VOM, TIM, MOD, VER, IET, IPV, GTW]       # TOP tags the model answers, other tags refused
+unanswered: [PTZ, GSP]                  # tags the camera acts on without a reply
+zoom_kind: none                         # zoom kind, none, digital, optical or hybrid
+ptz_codes: [up, down, center]           # PTZ names the model answers; other PTZ names are refused
+eis: true                               # true when the camera stabilises its image electronically; no stream takes a calibration
+mount_modes: [nose]                   # mount options, the first the default; nose carries the install angle on the AI channel
+install_angle_deg: 30                   # install angle the Nose mount writes when given none, degrees, 20 to 60; the AI link-up reads the camera value
+ai:                                     # AI protocol channel facts
+  port: 1030                            # AI channel UDP port on the camera
+  functions: [view_angle, install_angle, version]  # AI functions the model answers
+card: {port: 2121, folder: /}           # card server, anonymous FTP, listed from the root
+limits:                                 # gimbal ranges of the camera
+  pitch_deg: [-90, 0]                   # pitch range, degrees, up positive
+  speed_max: 127                        # largest rate the TOP rate field carries, units of 0.5 deg/s
+streams:                                # RTSP streams; {ip} is replaced by the camera IP
+  visible: {url: "rtsp://{ip}:554/stream=0", width: 1280, height: 720, fps: 30, encoding: h265, focal_length_mm: 2.2, hfov_deg: 155, vfov_deg: 112}  # visible lens stream; path per vendor app; size, rate, encoding and optics per C01 manual
+mavlink:                                # values reported in MAVLink CAMERA_INFORMATION
+  vendor: Skydroid                      # vendor name
+  sensor_w_mm: 5.36                     # visible sensor width, mm; 1/2.6 in sensor at 16:9
+  sensor_h_mm: 3.01                     # visible sensor height, mm; 1/2.6 in sensor at 16:9
+settings:                               # camera settings the model answers
+  video.flip_h: {tag: VOM, type: bool, default: false}  # visible stream horizontal flip
+  video.flip_v: {tag: VOM, type: bool, default: false}  # visible stream vertical flip
+  video.bitrate_kbps: {tag: VOM, type: int, range: [1024, 8192], values: [1024, 2048, 4096, 8192], default: 2048}  # visible stream bitrate, kbit/s

@@ -1,0 +1,14 @@
+[Unit]
+Description=Skydroid setup resume after a reboot
+
+[Service]
+# Never Type=forking: tmux new-session -d can join a running server, and no process remains for systemd to track.
+Type=oneshot
+RemainAfterExit=yes
+# The tmux server can run in this unit's cgroup: a stop ends the script only, never the tmux sessions.
+KillMode=process
+ExecStart=/usr/bin/bash @WS@/scripts/skydroid_setup_boot.sh
+TimeoutStartSec=60
+
+[Install]
+WantedBy=default.target

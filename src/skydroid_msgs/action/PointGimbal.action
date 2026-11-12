@@ -1,0 +1,20 @@
+# Angle target, frame and slew.
+GimbalAngleCmd cmd
+# deg largest error on either axis that counts as arrived.
+float32 tolerance_deg
+# s to wait for arrival before the goal fails.
+float32 timeout_s
+---
+# True when the gimbal arrived within tolerance_deg.
+bool success
+# Failure condition and the way out; empty on success.
+string message
+# deg yaw measured at the end, from the nose, left positive.
+float32 yaw_deg
+# deg pitch measured at the end, from the horizon, down positive.
+float32 pitch_deg
+---
+# deg yaw target minus measured yaw, wrapped to -180..180.
+float32 error_yaw_deg
+# deg pitch target minus measured pitch.
+float32 error_pitch_deg

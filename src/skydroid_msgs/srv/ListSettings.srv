@@ -1,0 +1,9 @@
+# True reads every setting from the camera before answering.
+bool reload
+---
+# True when the settings were answered; false when the reload read failed.
+bool success
+# Failure condition and the way out; empty on success.
+string message
+# Every setting of the profile with value, allowed values and unit.
+SettingValue[] settings

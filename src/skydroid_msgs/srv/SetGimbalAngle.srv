@@ -1,0 +1,13 @@
+# Angle target, frame and slew.
+GimbalAngleCmd cmd
+---
+# True when the command was sent.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# deg yaw sent, from the nose, left positive.
+float32 applied_yaw_deg
+# deg pitch sent, from the horizon, down positive.
+float32 applied_pitch_deg
+# True when an earth-frame yaw stopped at the yaw limit.
+bool clamped

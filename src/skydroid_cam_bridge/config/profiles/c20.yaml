@@ -1,0 +1,53 @@
+# This is the Skydroid C20 gimbal camera profile; the camera answers no model string.
+# Loaded by profiles.load_profile when a camera file names profile c20.
+model: C20                              # model name; an empty UDP 5000 model read is a C20
+defaults_version: 9                     # version of the camera defaults this profile gives; raised on every change to them
+transport:                              # control link for gimbal (G) frames
+  kind: tcp                             # udp or tcp
+  port: 5000                            # control port on the camera
+camera_transport:                       # control link for camera frames
+  kind: tcp                             # udp or tcp
+  port: 8100                            # camera control port on the camera
+model_read: {kind: udp, port: 5000}     # link of the model read, apart from the control links; the reply is recorded as given
+default_ip: 192.168.144.108             # camera IP a new camera file starts with
+axes: [yaw, pitch]                      # gimbal axes; commands for an absent axis are refused
+gimbal:                                 # gimbal wire signs, rate frame, pointing loop and rates
+  yaw_rate_sign: 1                      # GSY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_angle_sign: 1                     # GAY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_feedback_sign: 1                  # GAC yaw sign against the TOP convention on the hanging mount, 1 or -1
+  two_axis_gam: false                   # true sends a two-axis angle as one GAM frame, false as GAY then GAP
+  attitude_stream_hz: 20                # GAC attitude report rate requested at connect, Hz, 0 to 100; 0 off
+  control:                              # bridge pointing loop of the point tracking, angle hold and soft follow modes; bridge tuning, not a camera value
+    loop: auto                          # rate, angle or auto: rate with attitude feedback, else angle
+    loop_hz: 25                         # loop tick rate, Hz, 25 to 100
+    kp_yaw: 3.0                         # yaw gain, deg/s per deg of error
+    kp_pitch: 3.0                       # pitch gain, deg/s per deg of error
+    ki_yaw: 0.0                         # yaw integral gain, deg/s per deg s of error; 0 off
+    max_rate_dps: 60                    # largest rate the loop commands, deg/s
+    max_accel_dps2: 200                 # largest change of the loop rate, deg/s2
+    deadband_deg: 0.3                   # on-target tolerance, deg; inside it only the feed-forward goes out
+    latency_s: 0.05                     # command latency the loop predicts across, s
+    resend_s: 1.0                       # angle loop resend period, s
+rate_unit_dps: 0.5                      # rate command unit, deg/s per count
+supports: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA]  # TOP tags the model answers, other tags refused
+unanswered: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA]  # tags the camera acts on without a reply
+zoom_kind: none                         # zoom kind, none, digital, optical or hybrid; none: no zoom on the TOP link
+ptz_codes: [up, down, left, right, center, calibrate_horizontal, calibrate_vertical, trim_x_plus, trim_x_minus, trim_y_plus, trim_y_minus, trim_z_plus, trim_z_minus, trim_clear]  # PTZ names the model answers; other PTZ names are refused
+mount_modes: []                         # mount options; none
+at:                                     # AT text the camera takes on the gimbal control link
+  functions: [gimbal_led]               # AT commands the camera takes: the gimbal LED
+limits:                                 # gimbal ranges of the camera, ground-relative on the hanging mount
+  pitch_deg: [-90, 90]                  # pitch range, degrees, up positive
+  yaw_deg: [-90, 90]                    # yaw range, degrees, right positive
+  speed_max: 127                        # largest rate the TOP rate field carries, units of 0.5 deg/s
+  angle_speed_max: 99                   # largest speed the TOP two-axis angle field carries, units of 0.5 deg/s
+streams:                                # RTSP streams; {ip} is replaced by the camera IP
+  visible: {url: "rtsp://{ip}:554/main", width: 1280, height: 720, fps: 30, encoding: h264, focal_length_mm: 0, hfov_deg: 0, vfov_deg: 0}  # visible lens stream; path per vendor app; size, rate and encoding are start values stated by no source; focal length and field of view 0 unknown
+mavlink:                                # values reported in MAVLink CAMERA_INFORMATION
+  vendor: Skydroid                      # vendor name
+  sensor_w_mm: 0                        # visible sensor width, mm; 0 unknown
+  sensor_h_mm: 0                        # visible sensor height, mm; 0 unknown
+  image_w: 0                            # photo width, pixels; 0 unknown
+  image_h: 0                            # photo height, pixels; 0 unknown
+settings:                               # camera settings the model answers
+  led: {tag: AT, type: bool, default: false}  # gimbal LED

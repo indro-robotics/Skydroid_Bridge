@@ -1,0 +1,21 @@
+[Unit]
+Description=Skydroid camera bridge web UI
+Requires=skydroid_webui.socket
+After=skydroid_webui.socket skydroid_bridge.service
+# Ten starts in 30 s is a crash loop and fails the socket; a start while the core is down answers 503 for longer than 3 s.
+StartLimitIntervalSec=30
+StartLimitBurst=10
+
+[Service]
+User=@USER@
+Type=simple
+Environment=PYTHONNOUSERSITE=1
+# run.sh execs the web UI, so the process keeps the PID that LISTEN_PID names.
+ExecStart=@WS@/scripts/run.sh webui
+Restart=no
+StandardOutput=journal
+StandardError=journal
+UMask=0027
+KillMode=mixed
+TimeoutStopSec=10
+NoNewPrivileges=yes

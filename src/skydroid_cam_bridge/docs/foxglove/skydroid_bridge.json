@@ -1,0 +1,290 @@
+{
+  "configById": {
+    "Image!front": {
+      "imageMode": {
+        "imageTopic": "/skydroid/front/visible/image_raw/compressed",
+        "calibrationTopic": "/skydroid/front/visible/camera_info"
+      },
+      "cameraState": {},
+      "followTf": null,
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {}
+    },
+    "Plot!gimbal": {
+      "title": "gimbal/state",
+      "paths": [
+        {
+          "value": "/skydroid/front/gimbal/state.yaw_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw_deg"
+        },
+        {
+          "value": "/skydroid/front/gimbal/state.pitch_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch_deg"
+        },
+        {
+          "value": "/skydroid/front/gimbal/state.heading_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "heading_deg"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 30,
+      "sidebarDimension": 240
+    },
+    "Plot!errors": {
+      "title": "gimbal/pointing_state errors",
+      "paths": [
+        {
+          "value": "/skydroid/front/gimbal/pointing_state.error_yaw_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "error_yaw_deg"
+        },
+        {
+          "value": "/skydroid/front/gimbal/pointing_state.error_pitch_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "error_pitch_deg"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 30,
+      "sidebarDimension": 240
+    },
+    "RawMessages!camstatus": {
+      "topicPath": "/skydroid/front/camera/status",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "expansion": "auto"
+    },
+    "RawMessages!track": {
+      "topicPath": "/skydroid/front/camera/track/status",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "expansion": "auto"
+    },
+    "DiagnosticSummary!status": {
+      "topicToRender": "/skydroid/front/status",
+      "pinnedIds": [],
+      "hardwareIdFilter": "",
+      "sortByLevel": true
+    },
+    "Tab!controls": {
+      "activeTabIdx": 0,
+      "tabs": [
+        {
+          "title": "services",
+          "layout": {
+            "direction": "column",
+            "first": {
+              "direction": "row",
+              "first": "CallService!capture",
+              "second": {
+                "direction": "row",
+                "first": "CallService!recstart",
+                "second": "CallService!recstop",
+                "splitPercentage": 50
+              },
+              "splitPercentage": 50
+            },
+            "second": {
+              "direction": "row",
+              "first": "CallService!center",
+              "second": {
+                "direction": "row",
+                "first": "CallService!down",
+                "second": "CallService!palette",
+                "splitPercentage": 50
+              },
+              "splitPercentage": 50
+            },
+            "splitPercentage": 50
+          }
+        },
+        {
+          "title": "gimbal/rate_cmd",
+          "layout": {
+            "direction": "column",
+            "first": {
+              "direction": "row",
+              "first": "Publish!up",
+              "second": "Publish!down",
+              "splitPercentage": 50
+            },
+            "second": {
+              "direction": "row",
+              "first": {
+                "direction": "row",
+                "first": "Publish!left",
+                "second": "Publish!right",
+                "splitPercentage": 50
+              },
+              "second": "Publish!stop",
+              "splitPercentage": 67
+            },
+            "splitPercentage": 50
+          }
+        }
+      ]
+    },
+    "CallService!capture": {
+      "serviceName": "/skydroid/front/capture",
+      "requestPayload": "{}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "capture",
+      "buttonTooltip": "/skydroid/front/capture",
+      "buttonColor": "#1f6feb"
+    },
+    "CallService!recstart": {
+      "serviceName": "/skydroid/front/record",
+      "requestPayload": "{\"data\": true}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "record start",
+      "buttonTooltip": "/skydroid/front/record",
+      "buttonColor": "#1f6feb"
+    },
+    "CallService!recstop": {
+      "serviceName": "/skydroid/front/record",
+      "requestPayload": "{\"data\": false}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "record stop",
+      "buttonTooltip": "/skydroid/front/record",
+      "buttonColor": "#1f6feb"
+    },
+    "CallService!center": {
+      "serviceName": "/skydroid/front/gimbal/center",
+      "requestPayload": "{}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "center",
+      "buttonTooltip": "/skydroid/front/gimbal/center",
+      "buttonColor": "#1f6feb"
+    },
+    "CallService!down": {
+      "serviceName": "/skydroid/front/gimbal/point_down",
+      "requestPayload": "{}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "point_down",
+      "buttonTooltip": "/skydroid/front/gimbal/point_down",
+      "buttonColor": "#1f6feb"
+    },
+    "CallService!palette": {
+      "serviceName": "/skydroid/front/camera/set_palette",
+      "requestPayload": "{\"palette\": 4}",
+      "layout": "vertical",
+      "editingMode": false,
+      "buttonText": "palette ironbow",
+      "buttonTooltip": "/skydroid/front/camera/set_palette",
+      "buttonColor": "#1f6feb"
+    },
+    "Publish!up": {
+      "topicName": "/skydroid/front/gimbal/rate_cmd",
+      "datatype": "geometry_msgs/msg/Vector3",
+      "buttonText": "pitch up",
+      "buttonTooltip": "pitch -20 deg/s, yaw 0 deg/s",
+      "buttonColor": "#1f6feb",
+      "advancedView": false,
+      "value": "{\"x\": 0.0, \"y\": -20.0, \"z\": 0.0}"
+    },
+    "Publish!down": {
+      "topicName": "/skydroid/front/gimbal/rate_cmd",
+      "datatype": "geometry_msgs/msg/Vector3",
+      "buttonText": "pitch down",
+      "buttonTooltip": "pitch 20 deg/s, yaw 0 deg/s",
+      "buttonColor": "#1f6feb",
+      "advancedView": false,
+      "value": "{\"x\": 0.0, \"y\": 20.0, \"z\": 0.0}"
+    },
+    "Publish!left": {
+      "topicName": "/skydroid/front/gimbal/rate_cmd",
+      "datatype": "geometry_msgs/msg/Vector3",
+      "buttonText": "yaw left",
+      "buttonTooltip": "pitch 0 deg/s, yaw 20 deg/s",
+      "buttonColor": "#1f6feb",
+      "advancedView": false,
+      "value": "{\"x\": 0.0, \"y\": 0.0, \"z\": 20.0}"
+    },
+    "Publish!right": {
+      "topicName": "/skydroid/front/gimbal/rate_cmd",
+      "datatype": "geometry_msgs/msg/Vector3",
+      "buttonText": "yaw right",
+      "buttonTooltip": "pitch 0 deg/s, yaw -20 deg/s",
+      "buttonColor": "#1f6feb",
+      "advancedView": false,
+      "value": "{\"x\": 0.0, \"y\": 0.0, \"z\": -20.0}"
+    },
+    "Publish!stop": {
+      "topicName": "/skydroid/front/gimbal/rate_cmd",
+      "datatype": "geometry_msgs/msg/Vector3",
+      "buttonText": "stop",
+      "buttonTooltip": "pitch 0 deg/s, yaw 0 deg/s",
+      "buttonColor": "#1f6feb",
+      "advancedView": false,
+      "value": "{\"x\": 0.0, \"y\": 0.0, \"z\": 0.0}"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "Image!front",
+      "second": "Tab!controls",
+      "splitPercentage": 62
+    },
+    "second": {
+      "direction": "column",
+      "first": {
+        "direction": "column",
+        "first": "Plot!gimbal",
+        "second": "Plot!errors",
+        "splitPercentage": 50
+      },
+      "second": {
+        "direction": "column",
+        "first": {
+          "direction": "row",
+          "first": "RawMessages!camstatus",
+          "second": "RawMessages!track",
+          "splitPercentage": 50
+        },
+        "second": "DiagnosticSummary!status",
+        "splitPercentage": 60
+      },
+      "splitPercentage": 50
+    },
+    "splitPercentage": 58
+  }
+}

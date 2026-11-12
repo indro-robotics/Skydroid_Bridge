@@ -1,0 +1,11 @@
+# Settings to write, key and value per entry.
+SettingValue[] settings
+---
+# True when every setting was applied.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Keys the camera did not accept.
+string[] failed_keys
+# Every written setting with the value the camera reports after the write.
+SettingValue[] applied

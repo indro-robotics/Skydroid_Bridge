@@ -1,0 +1,13 @@
+# Storage to delete from, one of MediaFile STORAGE_*.
+uint8 storage
+# Album keys of the files to delete.
+string[] names
+# Must be true; false refuses the request.
+bool confirm
+---
+# True when every file was deleted.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# One result per requested file.
+MediaResult[] results

@@ -1,0 +1,70 @@
+#!/bin/bash
+# This NetworkManager dispatcher hook routes the camera subnet through the G30 controller when the created Skydroid-G30 profile comes up.
+# NetworkManager runs it as root with <interface> <action>; every other event or connection exits 0.
+set -u
+export LC_ALL=C
+
+ROOT=""
+IPCMD=/usr/sbin/ip
+[[ -x "${IPCMD}" ]] || IPCMD=/usr/bin/ip
+# Override variables count only for a caller that is not root, so the hook NetworkManager runs never reads them.
+if (( EUID != 0 )); then
+    ROOT="${SKYDROID_ROOT:-}"
+    IPCMD="${SKYDROID_IP:-${IPCMD}}"
+fi
+KEY_FILE="${ROOT}/var/lib/skydroid_bridge/network"
+DOTTED='^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$'
+
+say() {
+    if command -v logger >/dev/null 2>&1 && (( EUID == 0 )); then
+        logger -t skydroid-camera-route -- "$*"
+    else
+        printf '%s\n' "$*"
+    fi
+}
+
+# The key file is data: only the keys this hook needs are read, and it is never sourced.
+key() {
+    local k v
+    [[ -r "${KEY_FILE}" ]] || return 0
+    while IFS='=' read -r k v || [[ -n "${k}" ]]; do
+        if [[ "${k}" == "$1" ]]; then
+            printf '%s' "${v}"
+            return 0
+        fi
+    done < "${KEY_FILE}"
+}
+
+main() {
+    local action="${2:-}" uuid="${CONNECTION_UUID:-}" dev="${DEVICE_IP_IFACE:-${1:-}}" router subnet net bits
+    [[ "${action}" == up || "${action}" == dhcp4-change ]] || return 0
+    [[ -n "${uuid}" && "${uuid}" == "$(key G30_UUID)" && "$(key G30_ORIGIN)" == created ]] || return 0
+    [[ "${dev}" =~ ^[A-Za-z0-9._-]{1,15}$ ]] || { say "camera route  device ${dev} refused, expected an interface name"; return 0; }
+    subnet="$(key SUBNET)"
+    subnet="${subnet:-192.168.144.0/24}"
+    net="${subnet%/*}"
+    bits="${subnet#*/}"
+    [[ "${bits}" =~ ^[0-9]{1,2}$ ]] && bits=$(( 10#${bits} ))
+    if [[ "${subnet}" != */* || ! "${net}" =~ ${DOTTED} || ! "${bits}" =~ ^[0-9]{1,2}$ ]] || (( bits < 8 || bits > 30 )); then
+        say "camera route  subnet ${subnet} in ${KEY_FILE} refused"
+        return 0
+    fi
+    router="${DHCP4_ROUTERS:-}"
+    router="${router%% *}"
+    if [[ -z "${router}" ]]; then
+        say "camera route  no DHCP router on ${dev}"
+        return 0
+    fi
+    if [[ ! "${router}" =~ ${DOTTED} ]]; then
+        say "camera route  DHCP router ${router} on ${dev} refused, expected an IPv4 address"
+        return 0
+    fi
+    if "${IPCMD}" route replace "${subnet}" via "${router}" dev "${dev}"; then
+        say "camera route  ${subnet} via ${router} dev ${dev}"
+    else
+        say "camera route  ${subnet} via ${router} dev ${dev} failed"
+    fi
+    return 0
+}
+
+main "$@"

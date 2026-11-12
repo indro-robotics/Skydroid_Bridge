@@ -1,0 +1,11 @@
+# deg yaw change from the current angle, left positive; 0 leaves yaw where it is.
+float32 yaw_deg
+# deg pitch change from the current angle, down positive; 0 leaves pitch where it is.
+float32 pitch_deg
+# deg/s move speed; 0 uses the camera's angle speed.
+float32 speed_dps
+---
+# True when the camera acknowledged the move.
+bool success
+# Refusal condition and the way out; empty on success.
+string message

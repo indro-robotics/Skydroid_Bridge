@@ -1,0 +1,21 @@
+# Meaning of value: preset magnification, step, factor, percent of the range, lens.
+uint8 TYPE_PRESET=0
+uint8 TYPE_STEP=1
+uint8 TYPE_FACTOR=2
+uint8 TYPE_PERCENT=3
+uint8 TYPE_LENS=4
+# Kind of value, one of TYPE_*.
+uint8 type
+# PRESET: 0 original, 1..4 x; STEP: 0..step_max; FACTOR: magnification; PERCENT: 0..100; LENS: ZoomState LENS_*.
+float32 value
+# s to wait for the zoom to reach the target; 0 waits 5 s.
+float32 timeout_s
+---
+# True when the zoom reached the target.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Zoom step reached.
+int32 step
+# Magnification reached; NaN when unknown.
+float32 factor

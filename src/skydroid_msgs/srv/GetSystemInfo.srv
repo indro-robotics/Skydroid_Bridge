@@ -1,0 +1,19 @@
+---
+# True when the camera answered every query.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Camera model as reported by MOD.
+string model
+# Firmware version string as reported by VER.
+string firmware
+# Hardware version string as reported by HWV.
+string hardware
+# Gimbal version as the raw AT+VER -? reply text; empty when unread.
+string gimbal_version
+# Camera UID as reported by UID, hex.
+string uid
+# Camera IPv4 address as reported by IPV.
+string ip
+# Camera IPv4 gateway as reported by GTW.
+string gateway

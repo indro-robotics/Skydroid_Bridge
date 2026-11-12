@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mavlinkcamera>
+    <definition version="7552">
+        <model>C10Pro_1.1.0</model>
+        <vendor>Skydroid</vendor>
+    </definition>
+    <parameters>
+        <parameter name="CAM_MODE" type="uint32" default="1" control="0">
+            <description>Camera mode</description>
+            <options>
+                <option name="Photo" value="0"/>
+                <option name="Video" value="1"/>
+                <option name="Survey" value="2"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_LED" type="uint8" default="0">
+            <description>Camera LED</description>
+            <options>
+                <option name="Off" value="0"/>
+                <option name="On" value="1"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_VID_KBPS" type="uint16" default="2048">
+            <description>Visible stream bitrate, kbit/s</description>
+            <options>
+                <option name="1024" value="1024"/>
+                <option name="2048" value="2048"/>
+                <option name="4096" value="4096"/>
+                <option name="8192" value="8192"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_OSD" type="uint8" default="1">
+            <description>On-screen display</description>
+            <options>
+                <option name="Off" value="0"/>
+                <option name="On" value="1"/>
+            </options>
+        </parameter>
+    </parameters>
+</mavlinkcamera>

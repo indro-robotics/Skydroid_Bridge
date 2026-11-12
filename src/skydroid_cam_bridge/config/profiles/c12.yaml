@@ -1,0 +1,74 @@
+# This is the Skydroid C12 dual-lens gimbal camera profile, for the model strings C12 and C12PRO.
+# Loaded by profiles.load_profile when a camera file names profile c12.
+model: C12                              # model string the camera answers to MOD r
+defaults_version: 12                    # version of the camera defaults this profile gives; raised on every change to them
+transport:                              # control link for every TOP frame
+  kind: udp                             # udp or tcp
+  port: 5000                            # control port on the camera
+default_ip: 192.168.144.108             # camera IP a new camera file starts with
+axes: [yaw, pitch]                      # gimbal axes; commands for an absent axis are refused
+gimbal:                                 # gimbal wire signs, rate frame, pointing loop and rates
+  yaw_rate_sign: 1                      # GSY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_angle_sign: 1                     # GAY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_feedback_sign: 1                  # GAC yaw sign against the TOP convention on the hanging mount, 1 or -1
+  two_axis_gam: false                   # true sends a two-axis angle as one GAM frame, false as GAY then GAP
+  inverted: {pitch_sign: -1, pitch_rate_sign: 1, yaw_rate_sign: 1, yaw_angle_sign: 1, yaw_feedback_sign: -1}  # inverted mount signs against the hanging mount
+  roll_held: true                       # roll holds level on this model
+  attitude_stream_hz: 20                # GAC attitude report rate requested at connect, Hz, 0 to 100; 0 off
+  control:                              # bridge pointing loop of the point tracking, angle hold and soft follow modes; bridge tuning, not a camera value
+    loop: auto                          # rate, angle or auto: rate with attitude feedback, else angle
+    loop_hz: 25                         # loop tick rate, Hz, 25 to 100
+    kp_yaw: 3.0                         # yaw gain, deg/s per deg of error
+    kp_pitch: 3.0                       # pitch gain, deg/s per deg of error
+    ki_yaw: 0.0                         # yaw integral gain, deg/s per deg s of error; 0 off
+    max_rate_dps: 60                    # largest rate the loop commands, deg/s
+    max_accel_dps2: 200                 # largest change of the loop rate, deg/s2
+    deadband_deg: 0.3                   # on-target tolerance, deg; inside it only the feed-forward goes out
+    latency_s: 0.05                     # command latency the loop predicts across, s
+    resend_s: 1.0                       # angle loop resend period, s
+rate_unit_dps: 0.5                      # rate command unit, deg/s per count
+zoom_step_max: 67                       # largest DZM zoom step
+zoom_factor: {num: 2880, per_step: 36}  # zoom factor at step n: num / (num - per_step * n)
+supports: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA, SUM, GOT, FAE, FAI, REC, CAP, VID, SDC, IQE, TIM, DZM, IMG, IPV, GTW, VOM, VER, EXT, MOD]  # TOP tags the model answers, other tags refused
+unanswered: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA, SUM, GOT, FAE, FAI]  # tags the camera acts on without a reply
+ptz_codes: [stop, up, down, left, right, center, hoist, inverted, calibrate_horizontal, calibrate_vertical, trim_x_plus, trim_x_minus, trim_y_plus, trim_y_minus, trim_z_plus, trim_z_minus, trim_clear]  # PTZ names the model answers; other PTZ names are refused; no follow or lock
+zoom_kind: digital                      # zoom kind, none, digital, optical or hybrid; digital: DZM steps on one lens
+lens_switch: false                      # true offers the telephoto and wide lens buttons
+vom_readback: false                     # true checks a VOM write on the read after it; false accepts the camera's echo and shows the value written; the VOM read returns the old bitrate
+joystick_zoom_scale: true               # true slows the web joystick and manual rates as the zoom step rises
+mount_modes: [standard, inverted]       # mount options, the first the default; standard writes PTZ hoist, inverted PTZ inverted
+cap_crlf: true                          # true appends CR LF after the CAP checksum
+vignetting_correction: true             # true offers the one-shot thermal vignetting correction
+card: {port: 21, folder: /camera_file}  # card server, anonymous FTP
+limits:                                 # gimbal ranges of the camera, ground-relative on the hanging mount
+  pitch_deg: [-90, 10]                  # pitch range, degrees, up positive
+  yaw_deg: [-90, 90]                    # yaw range, degrees, right positive
+  speed_max: 127                        # largest rate the TOP rate field carries, units of 0.5 deg/s
+  angle_speed_max: 99                   # largest speed the TOP two-axis angle field carries, units of 0.5 deg/s
+streams:                                # RTSP streams; {ip} is replaced by the camera IP
+  visible: {url: "rtsp://{ip}:554/stream=1", width: 1280, height: 720, fps: 25, encoding: h265, focal_length_mm: 3.1, hfov_deg: 100, vfov_deg: 52}  # visible lens stream; path, size and optics per C12 manual; rate and encoding as the camera sends them, 30 fps in the manual
+  thermal: {url: "rtsp://{ip}:555/stream=2", width: 384, height: 288, fps: 25, encoding: h265, focal_length_mm: 7, hfov_deg: 24.8, vfov_deg: 18.7}  # thermal lens stream; path, size and optics per C12 manual; rate the manual's 25 Hz ceiling; encoding as the camera sends it
+mavlink:                                # values reported in MAVLink CAMERA_INFORMATION
+  vendor: Skydroid                      # vendor name
+  sensor_w_mm: 5.37                     # visible sensor width, mm; 1/2.7 in sensor
+  sensor_h_mm: 4.04                     # visible sensor height, mm; 1/2.7 in sensor
+  image_w: 2880                         # photo width, pixels
+  image_h: 1620                         # photo height, pixels
+settings:                               # camera settings the model answers; defaults are bridge choices, not camera values
+  palette: {tag: IMG, type: enum, values: [white_hot, sepia, ironbow, rainbow, night, aurora, red_hot, jungle, medical, black_hot, glory_hot], default: white_hot}  # thermal stream false-colour palette
+  video.flip_h: {tag: VOM, type: bool, default: false}  # stream horizontal flip
+  video.flip_v: {tag: VOM, type: bool, default: false}  # stream vertical flip
+  video.bitrate_kbps: {tag: VOM, type: int, range: [1024, 8192], values: [1024, 2048, 4096, 8192], default: 2048}  # visible stream bitrate, kbit/s
+  osd: {tag: EXT, type: bool, default: true}  # on-screen display overlay
+  image.style: {tag: IQE, type: int, range: [1, 3], values: [1, 2, 3], default: 1}  # visible stream image style: 1 standard, 2 bright, 3 vivid
+variants:                               # other model strings of this profile, each with the keys whose values differ; null removes a key
+  C12PRO:                               # C12 Pro: AI follow, the AI stream settings and a camera restart on a mount change
+    mount_restarts: true                # true when a mount change restarts the camera
+    gimbal: {roll_held: false}          # C12 Pro: roll not held level
+    ai:                                 # AI protocol channel facts
+      port: 1030                        # AI channel UDP port on the camera
+      functions: [landing, track, app_state]  # AI functions the model answers
+    settings:                           # camera settings the model answers
+      ai.landing: {tag: AI, type: enum, values: ['off', large, small, surrounding], default: 'off'}  # precise landing detection: off, large tag, small tag or surrounding tags
+      stream.resolution: {tag: AI, type: enum, values: [720p, 1080p], default: 720p}  # visible stream resolution; takes effect after a power cycle
+      stream.encoding: {tag: AI, type: enum, values: [h265, h264], default: h265}  # visible stream encoding; takes effect after a power cycle

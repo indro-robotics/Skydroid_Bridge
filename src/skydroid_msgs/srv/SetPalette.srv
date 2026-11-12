@@ -1,0 +1,19 @@
+# Thermal palette, TOP IMG codes; code 2 does not exist.
+uint8 WHITE_HOT=1
+uint8 SEPIA=3
+uint8 IRONBOW=4
+uint8 RAINBOW=5
+uint8 NIGHT=6
+uint8 AURORA=7
+uint8 RED_HOT=8
+uint8 JUNGLE=9
+uint8 MEDICAL=10
+uint8 BLACK_HOT=11
+uint8 GLORY_HOT=12
+# Palette, one of the constants above.
+uint8 palette
+---
+# True when the camera acknowledged the palette.
+bool success
+# Refusal condition and the way out; empty on success.
+string message

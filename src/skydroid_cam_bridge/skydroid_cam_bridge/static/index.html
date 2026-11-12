@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skydroid Bridge</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/ui.js"></script>
+<script defer src="/static/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Skydroid Bridge</h1>
+  <nav>
+    <a data-route="fleetPage" href="/" aria-current="page">Control</a>
+    <a data-route="mediaPage" href="/media">Media</a>
+    <a data-route="configPage" href="/config">Configuration</a>
+    <a data-route="nodePage" href="/node">Node</a>
+    <a data-route="aboutPage" href="/static/about.html">About</a>
+  </nav>
+  <span class="spacer"></span>
+  <span id="live" class="badge warn hidden"></span>
+  <div class="editor-bar">
+    <label id="camera-pick" class="inline" data-cap="any">Camera <select id="camera-select" data-cap="any"></select></label>
+    <details id="streams-section" class="streams-pop" data-cap="stream">
+      <summary><span class="section-title">Stream addresses</span></summary>
+      <div id="streams-body" class="streams-body">
+        <div id="stream-urls" class="stream-urls"></div>
+      </div>
+    </details>
+  </div>
+</header>
+<main id="control-root">
+  <div id="detail" class="detail hidden">
+    <div id="camera-notice" class="notice hidden" role="alert" data-cap="any">
+      <span id="camera-notice-text"></span>
+    </div>
+
+    <div id="storage-bar" class="status-strip storage-bar" role="status" data-cap="tag:SDC|stream">
+      <span id="strip-sd" class="strip-item" data-cap="tag:SDC"></span>
+      <span id="strip-host" class="strip-item" data-cap="stream"></span>
+    </div>
+
+    <div id="camera-view" class="camera-view" data-cap="any">
+      <div id="preview-group" class="preview-area" data-cap="stream">
+        <div id="preview-grid" class="preview-grid">
+          <figure id="preview-slot" class="preview" data-cap="stream">
+            <img id="preview-img" class="hidden" alt="Live preview" data-cap="stream">
+            <div id="ai-targets" class="ai-boxes" data-cap="feature:targets"></div>
+            <svg id="cal-corners" class="cal-corners hidden" viewBox="0 0 16 9" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><image id="cal-corners-frame" class="cal-frame hidden" x="0" y="0" width="16" height="9"></image><path id="cal-corners-line" class="cal-line" d=""></path><path id="cal-corners-dots" class="cal-dots" d=""></path></svg>
+            <span id="ai-landing" class="ai-landing hidden" data-cap="feature:landing"></span>
+            <div id="preview-hint" class="hint"></div>
+            <span id="preview-stale" class="badge stale hidden"></span>
+          </figure>
+          <figure id="preview-slot-2" class="preview hidden" data-cap="stream">
+            <img id="preview-img-2" class="hidden" alt="Live preview, second stream" data-cap="stream">
+            <div id="ai-targets-2" class="ai-boxes" data-cap="feature:targets"></div>
+            <svg id="cal-corners-2" class="cal-corners hidden" viewBox="0 0 16 9" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><image id="cal-corners-frame-2" class="cal-frame hidden" x="0" y="0" width="16" height="9"></image><path id="cal-corners-line-2" class="cal-line" d=""></path><path id="cal-corners-dots-2" class="cal-dots" d=""></path></svg>
+            <div id="preview-hint-2" class="hint"></div>
+            <span id="preview-stale-2" class="badge stale hidden"></span>
+          </figure>
+        </div>
+        <div id="view-bar" class="view-bar" data-cap="any">
+          <div id="preview-toolbar" class="row" data-cap="stream">
+            <div id="stream-choice" class="segmented" role="group" aria-label="Stream"></div>
+          </div>
+          <div id="status-strip" class="status-strip" role="status" aria-live="polite" data-cap="any">
+            <h2><span id="detail-name"></span></h2>
+            <span id="strip-link" class="strip-item" data-cap="any"></span>
+            <span id="strip-recording" class="strip-item" data-cap="tag:REC|stream"></span>
+            <span id="strip-range" class="strip-item" data-cap="feature:range"></span>
+          </div>
+        </div>
+        <span id="last-error" class="strip-item" role="status" data-cap="any"></span>
+      </div>
+
+      <div id="control-column" class="control-column" data-cap="any">
+        <details id="manual-section" class="section" data-section="manual" data-cap="axis:yaw|axis:pitch|cap:follow_lock|ptz:center|tag:GAP|tag:GAM|ptz:down|feature:range|zoom|tag:CAP|tag:REC|stream" open>
+          <summary><span class="section-title">Manual operation</span></summary>
+          <div id="manual-body" class="section-body">
+            <div id="rate-group" data-cap="axis:yaw|axis:pitch|cap:follow_lock|ptz:center">
+              <div class="pad-wrap">
+                <div id="joystick" class="joystick" role="application" aria-label="Gimbal joystick" data-cap="axis:yaw|axis:pitch tag:GSY|tag:GSP"><div id="knob" class="knob"></div></div>
+                <button id="btn-center" type="button" data-cap="ptz:center">Center gimbal</button>
+                <div id="follow-lock-field" class="field-inline" data-cap="cap:follow_lock">
+                  <span aria-hidden="true">Follow</span>
+                  <input id="follow-lock" type="checkbox" role="switch" class="toggle" aria-label="Lock" data-cap="cap:follow_lock">
+                  <span aria-hidden="true">Lock</span>
+                  <span id="follow-lock-state" class="setting-state" aria-live="polite"></span>
+                </div>
+              </div>
+            </div>
+            <div id="gimbal-buttons" class="row" data-cap="cap:can_point_down">
+              <button id="btn-point-down" type="button" data-cap="cap:can_point_down">Point down</button>
+            </div>
+            <div id="range-row" class="row" data-cap="feature:range">
+              <span id="ranging-field" class="field-inline" data-cap="feature:range">
+                <label id="ranging-label" for="ranging">Rangefinder</label>
+                <input id="ranging" type="checkbox" role="switch" class="toggle" data-cap="feature:range">
+                <span id="ranging-state" class="setting-state" aria-live="polite"></span>
+              </span>
+              <button id="btn-range" type="button" data-cap="feature:range">Measure distance</button>
+            </div>
+            <div id="zoom-group" data-cap="zoom">
+              <h3><span id="zoom-title">Zoom</span></h3>
+              <div id="zoom-panel" class="zoom-panel" data-cap="zoom">
+                <div class="zoom-track">
+                  <input id="zoom-step" type="range" min="0" max="0" step="1" list="zoom-tick-list" aria-labelledby="zoom-title" data-cap="zoom">
+                  <datalist id="zoom-tick-list"></datalist>
+                  <div id="zoom-ticks" class="zoom-ticks" aria-hidden="true"></div>
+                </div>
+                <span id="zoom-label" class="readout" aria-live="polite"></span>
+              </div>
+              <div id="zoom-hold" class="row" data-cap="zoom">
+                <button id="btn-zoom-out" type="button" data-cap="zoom">Zoom out</button>
+                <button id="btn-zoom-in" type="button" data-cap="zoom">Zoom in</button>
+              </div>
+              <div id="lens-row" class="row" data-cap="feature:lens">
+                <button id="btn-lens-wide" type="button" aria-pressed="false" data-cap="feature:lens">Wide lens</button>
+                <button id="btn-lens-tele" type="button" aria-pressed="false" data-cap="feature:lens">Telephoto lens</button>
+              </div>
+            </div>
+            <div id="capture-group" data-cap="tag:CAP|tag:REC|stream">
+              <h3 id="capture-title">Capture</h3>
+              <div id="capture-targets" class="row" data-cap="tag:CAP|tag:REC|stream">
+                <label id="target-card-field" class="inline" data-cap="tag:CAP|tag:REC"><input id="target-card" type="checkbox" data-cap="tag:CAP|tag:REC"> Camera SD card</label>
+                <label id="target-host-field" class="inline" data-cap="stream"><input id="target-host" type="checkbox" data-cap="stream"> System storage</label>
+                <span id="targets-state" class="setting-state" aria-live="polite"></span>
+              </div>
+              <div id="card-status" class="readout" aria-live="polite" data-cap="tag:SDC"></div>
+              <div id="host-status" class="readout" aria-live="polite" data-cap="stream"></div>
+              <div id="capture-row" class="row" data-cap="tag:CAP|tag:REC|stream">
+                <button id="btn-photo" type="button" aria-pressed="false" data-cap="tag:CAP|stream">Take photo</button>
+                <button id="btn-record" type="button" aria-pressed="false" data-cap="tag:REC|stream">Record</button>
+              </div>
+              <div id="capture-refusal" class="refusal" role="status"></div>
+            </div>
+          </div>
+        </details>
+
+        <details id="image-section" class="section" data-section="image">
+          <summary><span class="section-title">Image</span></summary>
+          <div id="image-body" class="section-body">
+            <div id="ai-enable-field" class="field-inline" data-cap="feature:ai_enable">
+              <label id="ai-enable-label" for="ai-enable">On-camera AI</label>
+              <input id="ai-enable" type="checkbox" role="switch" class="toggle" data-cap="feature:ai_enable">
+              <span id="ai-enable-state" class="setting-state" aria-live="polite"></span>
+            </div>
+            <div id="image-settings" class="settings-slot settings-form"></div>
+          </div>
+        </details>
+
+        <details id="video-section" class="section" data-section="video">
+          <summary><span class="section-title">Video</span></summary>
+          <div id="video-body" class="section-body">
+            <div id="video-settings" class="settings-slot settings-form"></div>
+            <details id="video-advanced" class="subfold">
+              <summary>Advanced</summary>
+              <div id="video-advanced-body" class="subfold-body">
+                <div id="video-advanced-settings" class="settings-slot settings-form"></div>
+                <div id="vignetting-row" class="row" data-cap="cap:can_correct_vignetting">
+                  <button id="btn-vignetting" type="button" data-cap="cap:can_correct_vignetting">Correct thermal vignetting</button>
+                </div>
+                <div id="vignetting-result" class="readout" role="status"></div>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <details id="angle-group" class="section" data-section="angle" data-cap="axis:yaw|axis:pitch|cap:can_angle">
+          <summary><span class="section-title">Gimbal angle/speed</span></summary>
+          <div id="angle-body" class="section-body">
+            <span id="max-rate-field" class="inline field-inline" data-cap="axis:yaw|axis:pitch tag:GSY|tag:GSP"><label id="max-rate-label" class="inline">Full deflection rate <input id="max-rate" type="range" min="1" step="1" data-cap="axis:yaw|axis:pitch tag:GSY|tag:GSP"> <span id="max-rate-value" class="readout"></span></label></span>
+            <div id="angle-row" class="row" data-cap="cap:can_angle">
+              <label id="angle-yaw-label" class="inline" data-cap="cap:can_angle axis:yaw">Yaw, deg <input id="angle-yaw" type="number" step="0.5" data-cap="cap:can_angle axis:yaw"></label>
+              <label id="angle-pitch-label" class="inline" data-cap="cap:can_angle axis:pitch">Pitch, deg <input id="angle-pitch" type="number" step="0.5" data-cap="cap:can_angle axis:pitch"></label>
+              <span id="angle-speed-field" class="inline field-inline" data-cap="cap:can_angle"><label id="angle-speed-label" class="inline">Angle speed, deg/s <input id="angle-speed" type="number" step="0.5" min="0" data-cap="cap:can_angle"></label></span>
+              <button id="angle-send" type="button" class="primary" data-cap="cap:can_angle">Point to angle</button>
+            </div>
+            <div id="angle-result" class="readout" role="status"></div>
+          </div>
+        </details>
+
+        <details id="calibration-group" class="section" data-section="calibration" data-cap="cap:can_calibrate_lens">
+          <summary><span class="section-title">Camera calibration</span></summary>
+          <div id="calibration-body" class="section-body">
+            <div id="camcal-enable-field" class="field-inline">
+              <label id="camcal-enable-label" for="camcal-enable">Calibrate the lens</label>
+              <input id="camcal-enable" type="checkbox" role="switch" class="toggle">
+            </div>
+            <div id="camcal-board" class="row camcal-board">
+              <label id="camcal-pattern-label" class="inline">Pattern <select id="camcal-pattern"></select></label>
+              <span id="camcal-lens-field" class="field-inline">
+                <span id="camcal-lens-label">Lens model</span>
+                <span id="camcal-lens" class="segmented" role="group" aria-labelledby="camcal-lens-label">
+                  <button id="camcal-lens-pinhole" type="button" aria-pressed="true">Pinhole</button>
+                  <button id="camcal-lens-fisheye" type="button" aria-pressed="false">Fisheye</button>
+                </span>
+              </span>
+              <span id="camcal-unit-field" class="field-inline">
+                <span id="camcal-unit-label">Count</span>
+                <span aria-hidden="true">Inner corners</span>
+                <input id="camcal-unit" type="checkbox" role="switch" class="toggle" aria-label="Squares">
+                <span aria-hidden="true">Squares</span>
+              </span>
+              <span id="camcal-board-fields" class="camcal-fields"></span>
+            </div>
+            <div id="camcal-row" class="row">
+              <button id="btn-camcal-toggle" type="button" aria-pressed="false">Start calibration</button>
+              <span id="camcal-count" class="readout" aria-live="polite"></span>
+              <button id="btn-camcal-clear" type="button">Clear frames</button>
+              <button id="btn-camcal-apply" type="button" class="primary">Apply calibration</button>
+              <button id="btn-camcal-remove" type="button" class="danger">Remove calibration</button>
+            </div>
+            <div id="camcal-state" class="readout" role="status" aria-live="polite"></div>
+            <div id="camcal-result" class="readout" role="status"></div>
+          </div>
+        </details>
+
+        <details id="maintenance-section" class="section" data-section="maintenance" data-cap="cap:can_reboot|cap:can_reset_network">
+          <summary><span class="section-title">Maintenance</span></summary>
+          <div id="maintenance-body" class="section-body">
+            <div id="maintenance-row" class="row" data-cap="cap:can_reboot|cap:can_reset_network">
+              <button id="btn-reboot" type="button" class="danger" data-cap="cap:can_reboot">Reboot camera</button>
+              <button id="btn-network-reset" type="button" class="danger" data-cap="cap:can_reset_network">Reset network settings</button>
+            </div>
+            <div id="maintenance-result" class="readout" role="status"></div>
+          </div>
+        </details>
+
+        <div id="control-foot" class="row control-foot">
+          <span id="settings-hint" class="refusal absent" role="status" hidden></span>
+          <button id="restart-camera" type="button" class="primary absent" data-cap="any" hidden>Restart to apply</button>
+          <button id="settings-reload" type="button" data-cap="setting">Reload from camera</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Action log <button id="log-clear" type="button" data-cap="any">Clear</button></h2>
+    <ul id="log" class="log"></ul>
+  </section>
+</main>
+</body>
+</html>

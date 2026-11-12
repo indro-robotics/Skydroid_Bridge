@@ -1,0 +1,11 @@
+# Setting name as ListSettings reports it.
+string key
+# Requested value, one of the allowed values.
+string value
+---
+# True when the camera acknowledged the value.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Value the camera reports after the write.
+string applied

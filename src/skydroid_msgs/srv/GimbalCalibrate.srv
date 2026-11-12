@@ -1,0 +1,12 @@
+# Calibration kind: CALIBRATE horizontal then vertical, each held until the attitude settles; HORIZONTAL PTZ 0C; VERTICAL PTZ 0D; GYRO aliases CALIBRATE.
+uint8 CALIBRATE=0
+uint8 GYRO=0
+uint8 HORIZONTAL=1
+uint8 VERTICAL=2
+# Calibration kind, one of the constants above.
+uint8 kind
+---
+# True when the calibration was sent; the gimbal answers nothing, GimbalState condition reports its progress.
+bool success
+# Refusal condition and the way out; empty on success.
+string message

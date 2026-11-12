@@ -1,0 +1,27 @@
+#!/bin/bash
+# skydroidctl is the command line of skydroid_bridge; the installer copies it, rendered, to /usr/local/bin/skydroidctl.
+if [[ ${EUID} -eq 0 ]]; then
+    echo "skydroidctl  refused - running as root. Run it as the service user, without sudo." >&2
+    exit 1
+fi
+WS="@WS@"
+case "${WS}" in
+    @*@) WS="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd -P)" ;;
+esac
+ROS_SETUP="/opt/ros/humble/setup.bash"
+LOCAL_SETUP="${WS}/install/local_setup.bash"
+BIN="${WS}/install/skydroid_cam_bridge/lib/skydroid_cam_bridge/skydroidctl"
+if [[ ! -r "${ROS_SETUP}" ]]; then
+    echo "skydroidctl  ${ROS_SETUP} missing. Install ROS 2 Humble, then run ${WS}/install.sh." >&2
+    exit 1
+fi
+if [[ ! -r "${LOCAL_SETUP}" || ! -x "${BIN}" ]]; then
+    echo "skydroidctl  build incomplete in ${WS}. Run ${WS}/install.sh." >&2
+    exit 1
+fi
+export PYTHONNOUSERSITE=1
+# shellcheck source=/dev/null
+source "${ROS_SETUP}"
+# shellcheck source=/dev/null
+source "${LOCAL_SETUP}"
+exec "${BIN}" "$@"

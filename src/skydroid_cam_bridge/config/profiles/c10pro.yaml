@@ -1,0 +1,59 @@
+# This is the Skydroid C10 Pro gimbal camera profile, for the model strings C10Pro_1.1.0 and C10P.
+# Loaded by profiles.load_profile when a camera file names profile c10pro.
+model: C10Pro_1.1.0                     # model string the camera answers to MOD r
+defaults_version: 10                    # version of the camera defaults this profile gives; raised on every change to them
+transport:                              # control link for every TOP frame
+  kind: udp                             # udp or tcp
+  port: 5000                            # control port on the camera
+default_ip: 192.168.144.108             # camera IP a new camera file starts with
+axes: [yaw, pitch]                      # gimbal axes; commands for an absent axis are refused
+gimbal:                                 # gimbal wire signs, rate frame, pointing loop and rates
+  yaw_rate_sign: 1                      # GSY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_angle_sign: 1                     # GAY sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_feedback_sign: 1                  # GAC yaw sign against the TOP convention on the hanging mount, 1 or -1
+  two_axis_gam: false                   # true sends a two-axis angle as one GAM frame, false as GAY then GAP
+  inverted: {pitch_sign: -1, pitch_rate_sign: 1, yaw_sign: 1, yaw_feedback_sign: -1}  # inverted mount signs against the hanging mount
+  attitude_stream_hz: 20                # GAC attitude report rate requested at connect, Hz, 0 to 100; 0 off
+  control:                              # bridge pointing loop of the point tracking, angle hold and soft follow modes; bridge tuning, not a camera value
+    loop: auto                          # rate, angle or auto: rate with attitude feedback, else angle
+    loop_hz: 25                         # loop tick rate, Hz, 25 to 100
+    kp_yaw: 3.0                         # yaw gain, deg/s per deg of error
+    kp_pitch: 3.0                       # pitch gain, deg/s per deg of error
+    ki_yaw: 0.0                         # yaw integral gain, deg/s per deg s of error; 0 off
+    max_rate_dps: 60                    # largest rate the loop commands, deg/s
+    max_accel_dps2: 200                 # largest change of the loop rate, deg/s2
+    deadband_deg: 0.3                   # on-target tolerance, deg; inside it only the feed-forward goes out
+    latency_s: 0.05                     # command latency the loop predicts across, s
+    resend_s: 1.0                       # angle loop resend period, s
+rate_unit_dps: 0.5                      # rate command unit, deg/s per count
+supports: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA, REC, CAP, SDC, TIM, VOM, VER, HWV, EXT, MOD]  # TOP tags the model answers, other tags refused; the address goes by AT text
+unanswered: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA]  # tags the camera acts on without a reply
+zoom_kind: none                         # zoom kind, none, digital, optical or hybrid
+mount_modes: [standard, inverted]       # mount options, the first the default; standard writes PTZ hoist, inverted PTZ inverted
+cap_crlf: true                          # true appends CR LF after the CAP checksum
+at:                                     # AT text link of the camera, apart from the control link
+  kind: tcp                             # udp or tcp
+  port: 5001                            # AT text port on the camera
+  functions: [led, network]             # AT commands the camera takes on this link: the LED, the address and gateway
+limits:                                 # gimbal ranges of the camera, ground-relative on the hanging mount
+  pitch_deg: [-90, 10]                  # pitch range, degrees, up positive
+  yaw_deg: [-90, 90]                    # yaw range, degrees, right positive
+  speed_max: 127                        # largest rate the TOP rate field carries, units of 0.5 deg/s
+  angle_speed_max: 99                   # largest speed the TOP two-axis angle field carries, units of 0.5 deg/s
+streams:                                # RTSP streams; {ip} is replaced by the camera IP
+  visible: {url: "rtsp://{ip}:554/stream=0", width: 1280, height: 720, fps: 30, encoding: h264, focal_length_mm: 0, hfov_deg: 0, vfov_deg: 0}  # visible lens stream; path per vendor app; size, rate and encoding are start values stated by no source; focal length and field of view 0 unknown
+mavlink:                                # values reported in MAVLink CAMERA_INFORMATION
+  vendor: Skydroid                      # vendor name
+  sensor_w_mm: 0                        # visible sensor width, mm; 0 unknown
+  sensor_h_mm: 0                        # visible sensor height, mm; 0 unknown
+  image_w: 0                            # photo width, pixels; 0 unknown
+  image_h: 0                            # photo height, pixels; 0 unknown
+settings:                               # camera settings the model answers
+  led: {tag: EXT, type: bool, default: false}  # camera LED, the EXT LED flag
+  video.flip_h: {tag: VOM, type: bool, default: false}  # stream horizontal flip
+  video.flip_v: {tag: VOM, type: bool, default: false}  # stream vertical flip
+  video.bitrate_kbps: {tag: VOM, type: int, range: [1024, 8192], values: [1024, 2048, 4096, 8192], default: 2048}  # stream bitrate, kbit/s
+  osd: {tag: EXT, type: bool, default: true}  # on-screen display overlay
+variants:                               # other model strings of this profile, each with the keys whose values differ; null removes a key
+  C10P:                                 # C10 Pro of the earlier hardware: no hardware version read
+    supports: [PTZ, GSY, GSP, GAY, GAP, GAM, GDM, GAA, REC, CAP, TIM, VOM, VER, EXT, MOD]  # TOP tags the model answers, other tags refused; no SDC

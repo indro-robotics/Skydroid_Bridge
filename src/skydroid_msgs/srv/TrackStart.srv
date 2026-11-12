@@ -1,0 +1,32 @@
+# Tracking request kind: point, rectangle or AI target index.
+uint8 MODE_POINT=0
+uint8 MODE_RECTANGLE=1
+uint8 MODE_INDEX=2
+# Request kind, one of MODE_*.
+uint8 mode
+# Point x, normalized 0..1 from the left edge; used with MODE_POINT.
+float32 x
+# Point y, normalized 0..1 from the top edge; used with MODE_POINT.
+float32 y
+# Rectangle left edge, normalized 0..1; used with MODE_RECTANGLE.
+float32 x0
+# Rectangle top edge, normalized 0..1; used with MODE_RECTANGLE.
+float32 y0
+# Rectangle right edge, normalized 0..1; used with MODE_RECTANGLE.
+float32 x1
+# Rectangle bottom edge, normalized 0..1; used with MODE_RECTANGLE.
+float32 y1
+# AI target index as published in TrackTargets; used with MODE_INDEX.
+uint16 index
+# Stream to track in: the visible or the thermal stream.
+uint8 STREAM_VISIBLE=0
+uint8 STREAM_THERMAL=1
+# Stream to track in, one of STREAM_*.
+uint8 stream
+---
+# True when the tracking command was sent.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# True when a rectangle was sent as its centre point.
+bool approximated

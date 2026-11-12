@@ -1,0 +1,29 @@
+[Unit]
+Description=Skydroid camera bridge ROS adapter
+Wants=skydroid_bridge.service
+After=skydroid_bridge.service
+PartOf=skydroid_bridge.service
+# Every core restart restarts the adapter too, and would count against a start limit.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+Type=notify
+NotifyAccess=main
+Environment=PYTHONNOUSERSITE=1
+Environment=SKYDROID_CONTROL_SOCKET=/run/skydroid_bridge/control.sock
+ExecStart=@WS@/scripts/run.sh ros
+ExecStopPost=@WS@/scripts/run.sh ros --exited
+UMask=0027
+Restart=always
+RestartSec=1s
+RestartPreventExitStatus=78
+TimeoutStartSec=120
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=15
+# The adapter parses network input, so sudo refuses every command it would run.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=skydroid_bridge.service

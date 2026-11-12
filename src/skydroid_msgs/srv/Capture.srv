@@ -1,0 +1,11 @@
+# Photos to take; 0 captures until camera/capture_stop.
+uint16 count
+# s between photos when count is not 1.
+float32 interval_s
+---
+# True when capture started.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Index of the first photo of this request.
+uint32 first_index

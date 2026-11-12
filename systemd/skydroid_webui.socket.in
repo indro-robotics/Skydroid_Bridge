@@ -1,0 +1,13 @@
+[Unit]
+Description=Skydroid camera bridge web UI ports
+
+[Socket]
+# The http port first, the https port second: the web UI receives them in this order.
+ListenStream=@WEB_LISTEN@
+ListenStream=@WEB_TLS_LISTEN@
+Accept=no
+# A fixed bind address listens at boot before its interface is up.
+FreeBind=true
+
+[Install]
+WantedBy=sockets.target

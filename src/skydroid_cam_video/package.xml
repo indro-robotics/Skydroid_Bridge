@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>skydroid_cam_video</name>
+  <version>0.3.0</version>
+  <description>Pulls each Skydroid camera stream once and fans it out without transcoding: ROS images, Foxglove compressed video, RTP targets, host recording and an RTSP relay server.</description>
+  <maintainer email="calvin.rubens@indrorobotics.com">Calvin Rubens</maintainer>
+  <license>Proprietary</license>
+  <author email="calvin.rubens@indrorobotics.com">Calvin Rubens</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>pkg-config</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>sensor_msgs</depend>
+  <depend>foxglove_msgs</depend>
+  <depend>image_transport</depend>
+  <depend>pluginlib</depend>
+  <depend>camera_calibration_parsers</depend>
+  <depend>libgstrtspserver-1.0-dev</depend>
+  <build_depend>libgstreamer1.0-dev</build_depend>
+  <build_depend>libgstreamer-plugins-base1.0-dev</build_depend>
+
+  <exec_depend>compressed_image_transport</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-good</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-bad</exec_depend>
+  <exec_depend>gstreamer1.0-libav</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

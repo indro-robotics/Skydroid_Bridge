@@ -1,0 +1,29 @@
+[Unit]
+Description=Skydroid camera bridge core
+Wants=network-online.target
+After=network-online.target
+# run.sh delays a failing start; a start limit would leave the unit failed until someone starts it again.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+Type=notify
+NotifyAccess=main
+Environment=PYTHONNOUSERSITE=1
+Environment=SKYDROID_CONTROL_SOCKET=/run/skydroid_bridge/control.sock
+ExecStart=@WS@/scripts/run.sh core
+ExecStopPost=@WS@/scripts/run.sh core --exited
+RuntimeDirectory=skydroid_bridge
+RuntimeDirectoryMode=0700
+UMask=0027
+Restart=always
+RestartSec=1s
+RestartPreventExitStatus=78
+TimeoutStartSec=120
+# The video ingests receive SIGINT too, also after a main process crash, and close their camera sessions.
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=25
+
+[Install]
+WantedBy=multi-user.target

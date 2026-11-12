@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skydroid Bridge configuration</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/ui.js"></script>
+<script defer src="/static/app.js"></script>
+<script defer src="/static/config.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Skydroid Bridge</h1>
+  <nav>
+    <a data-route="fleetPage" href="/">Control</a>
+    <a data-route="mediaPage" href="/media">Media</a>
+    <a data-route="configPage" href="/config" aria-current="page">Configuration</a>
+    <a data-route="nodePage" href="/node">Node</a>
+    <a data-route="aboutPage" href="/static/about.html">About</a>
+  </nav>
+  <span class="spacer"></span>
+  <div id="bar" class="editor-bar">
+    <span class="bar-gap"></span>
+    <button id="btn-restart" type="button" class="primary hidden">Restart to apply</button>
+    <button id="btn-discard" type="button" disabled>Discard changes</button>
+  </div>
+</header>
+<main id="config-root">
+  <section id="cameras-area" class="panel">
+    <h2>Cameras</h2>
+    <div id="camera-list" class="table-wrap"></div>
+    <div id="fleet-actions" class="row">
+      <button id="btn-add-open" type="button">Add camera</button>
+      <button id="btn-remove" type="button" class="danger hidden">Remove camera</button>
+      <button id="btn-discover" type="button">Find cameras</button>
+    </div>
+    <div id="add-row" class="add-row hidden">
+      <label id="add-name-label" class="inline">Name <input id="add-name" type="text" aria-label="Name of the new camera"></label>
+      <label id="add-profile-label" class="inline">Camera model <select id="add-profile" aria-label="Camera model of the new camera"></select></label>
+      <label id="add-ip-label" class="inline">IP address <input id="add-ip" type="text" aria-label="IP address of the new camera"></label>
+      <label id="add-copy-from-label" class="inline">Copy settings from <select id="add-copy-from" aria-label="Camera the new camera copies its settings from"></select></label>
+      <button id="btn-add" type="button" class="primary">Create camera</button>
+      <button id="btn-add-cancel" type="button">Cancel</button>
+    </div>
+    <div id="onboard" class="onboard hidden"></div>
+    <ul id="found" class="log hidden"></ul>
+    <details id="profiles-section" class="section" data-section="profiles">
+      <summary><span class="section-title">Profiles</span></summary>
+      <div id="profiles-body" class="section-body presets"></div>
+    </details>
+  </section>
+
+  <section id="search-section" class="panel cam-card" data-card="search">
+    <div class="card-head">
+      <h2>Camera search</h2>
+      <button id="btn-discard-search" type="button" disabled>Discard changes</button>
+      <button id="btn-reset-all-search" type="button">Reset all</button>
+      <button id="btn-apply-search" type="button" class="primary" disabled>Apply</button>
+    </div>
+    <div id="search-readback"></div>
+    <details id="search-fold" class="section" data-section="search">
+      <summary><span class="section-title">Search settings</span></summary>
+      <div id="search-body" class="section-body"></div>
+    </details>
+  </section>
+
+  <section id="errors-panel" class="panel hidden">
+    <h2>Refused values</h2>
+    <ul id="errors" class="errors"></ul>
+  </section>
+
+  <div id="cameras"></div>
+
+  <details id="firmware-section" class="section panel hidden" data-section="firmware">
+    <summary><span id="firmware-title" class="section-title">Firmware</span></summary>
+    <div id="firmware-body" class="section-body">
+      <div id="firmware-cards" class="fw-cards">
+        <div id="fw-card-camera" class="fw-card">
+          <h4>Camera</h4>
+          <div id="fw-camera-installed" class="readout"></div>
+          <div id="fw-camera-latest" class="readout"></div>
+          <ul id="fw-camera-versions" class="fw-list"></ul>
+          <div id="fw-camera-hint" class="hint-line muted"></div>
+          <div class="row">
+            <button id="firmware-flash-camera" type="button" class="danger">Flash</button>
+          </div>
+        </div>
+        <div id="fw-card-gimbal" class="fw-card">
+          <h4>Gimbal</h4>
+          <div id="fw-gimbal-installed" class="readout"></div>
+          <div id="fw-gimbal-latest" class="readout"></div>
+          <ul id="fw-gimbal-versions" class="fw-list"></ul>
+          <div id="fw-gimbal-hint" class="hint-line muted"></div>
+          <div class="row">
+            <button id="firmware-flash-gimbal" type="button" class="danger">Flash</button>
+          </div>
+        </div>
+      </div>
+      <div id="firmware-drop" class="fw-drop">
+        <span class="muted">Drop a firmware file here</span>
+        <input id="firmware-file" type="file" aria-label="Firmware file on this computer">
+        <button id="firmware-upload" type="button">Upload file</button>
+      </div>
+      <progress id="firmware-progress" class="fw-progress hidden" max="100" value="0"></progress>
+      <div id="firmware-result" class="readout" role="status"></div>
+    </div>
+  </details>
+
+  <section class="panel">
+    <h2>Action log <button id="log-clear" type="button">Clear</button></h2>
+    <ul id="log" class="log"></ul>
+  </section>
+</main>
+</body>
+</html>

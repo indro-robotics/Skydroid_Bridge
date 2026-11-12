@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skydroid Bridge media</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/media.css">
+<script defer src="/static/ui.js"></script>
+<script defer src="/static/app.js"></script>
+<script defer src="/static/media.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Skydroid Bridge</h1>
+  <nav>
+    <a data-route="fleetPage" href="/">Control</a>
+    <a data-route="mediaPage" href="/media" aria-current="page">Media</a>
+    <a data-route="configPage" href="/config">Configuration</a>
+    <a data-route="nodePage" href="/node">Node</a>
+    <a data-route="aboutPage" href="/static/about.html">About</a>
+  </nav>
+  <span class="spacer"></span>
+  <span id="live" class="badge warn hidden"></span>
+</header>
+<main id="media-root" class="mp-root">
+  <div id="media-tools" class="row mp-tools">
+    <label id="media-type-label" class="inline">Type <select id="media-type" aria-label="Type of the files shown"></select></label>
+    <label id="media-sort-label" class="inline">Sort <select id="media-sort" aria-label="Order of the files"></select></label>
+    <button id="media-rescan" type="button">Rescan</button>
+  </div>
+  <section id="media-viewer" class="panel mp-viewer hidden" aria-label="Opened file">
+    <div class="mp-viewer-frame">
+      <video id="media-video" class="hidden" controls preload="metadata"></video>
+      <img id="media-photo" class="hidden" alt="">
+    </div>
+    <div id="media-viewer-name" class="mp-viewer-name"></div>
+    <div id="media-viewer-facts" class="readout"></div>
+    <p id="media-viewer-note" class="readout refusal hidden"></p>
+    <div class="row">
+      <button id="media-viewer-download" type="button">Download to this computer</button>
+      <button id="media-viewer-delete" type="button" class="danger">Delete</button>
+      <button id="media-viewer-close" type="button">Close</button>
+    </div>
+  </section>
+  <p id="media-state" class="mp-state hidden"></p>
+  <div id="media-groups" class="mp-groups"></div>
+  <a id="media-save" class="hidden" href="#" download></a>
+</main>
+</body>
+</html>

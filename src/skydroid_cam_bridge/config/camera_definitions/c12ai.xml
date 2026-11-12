@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mavlinkcamera>
+    <definition version="29605">
+        <model>C12AI</model>
+        <vendor>Skydroid</vendor>
+    </definition>
+    <parameters>
+        <parameter name="CAM_MODE" type="uint32" default="1" control="0">
+            <description>Camera mode</description>
+            <options>
+                <option name="Photo" value="0"/>
+                <option name="Video" value="1"/>
+                <option name="Survey" value="2"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_PALETTE" type="uint8" default="0">
+            <description>Thermal palette</description>
+            <options>
+                <option name="White hot" value="0"/>
+                <option name="Sepia" value="1"/>
+                <option name="Ironbow" value="2"/>
+                <option name="Rainbow" value="3"/>
+                <option name="Night" value="4"/>
+                <option name="Aurora" value="5"/>
+                <option name="Red hot" value="6"/>
+                <option name="Jungle" value="7"/>
+                <option name="Medical" value="8"/>
+                <option name="Black hot" value="9"/>
+                <option name="Glory hot" value="10"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_VID_KBPS" type="uint16" default="2048">
+            <description>Visible stream bitrate, kbit/s</description>
+            <options>
+                <option name="1024" value="1024"/>
+                <option name="2048" value="2048"/>
+                <option name="4096" value="4096"/>
+                <option name="8192" value="8192"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_OSD" type="uint8" default="1">
+            <description>On-screen display</description>
+            <options>
+                <option name="Off" value="0"/>
+                <option name="On" value="1"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_IMG_STYLE" type="uint8" default="1">
+            <description>Visible image style</description>
+            <options>
+                <option name="Standard" value="1"/>
+                <option name="Bright" value="2"/>
+                <option name="Vivid" value="3"/>
+            </options>
+        </parameter>
+        <parameter name="CAM_AI_LANDING" type="uint8" default="0">
+            <description>Precise landing detection</description>
+            <options>
+                <option name="Off" value="0"/>
+                <option name="Large tag" value="1"/>
+                <option name="Small tag" value="2"/>
+                <option name="Surrounding tags" value="3"/>
+            </options>
+        </parameter>
+    </parameters>
+</mavlinkcamera>

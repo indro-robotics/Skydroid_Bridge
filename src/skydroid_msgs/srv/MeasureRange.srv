@@ -1,0 +1,9 @@
+---
+# True when the rangefinder returned a range.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# m laser range along the optical axis; NaN on failure.
+float32 range_m
+# m target point along the optical axis in the stamped frame.
+geometry_msgs/PointStamped target

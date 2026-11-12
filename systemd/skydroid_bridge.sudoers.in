@@ -1,0 +1,5 @@
+# Commands the skydroid_bridge service user runs as root without a password; the helper takes any arguments, the others match exactly.
+Cmnd_Alias SKYDROID_ADAPTERS = /usr/bin/systemctl --no-block enable --now skydroid_ros.service, /usr/bin/systemctl --no-block disable --now skydroid_ros.service, /usr/bin/systemctl --no-block try-restart skydroid_ros.service, /usr/bin/systemctl --no-block enable --now skydroid_mavlink.service, /usr/bin/systemctl --no-block disable --now skydroid_mavlink.service, /usr/bin/systemctl --no-block try-restart skydroid_mavlink.service
+Cmnd_Alias SKYDROID_HELPER = /usr/local/lib/skydroid_bridge/skydroid_network *
+Cmnd_Alias SKYDROID_ROUTER = /usr/bin/systemctl restart mavlink-router.service
+@USER@ ALL=(root) NOPASSWD: SKYDROID_ADAPTERS, SKYDROID_HELPER, SKYDROID_ROUTER

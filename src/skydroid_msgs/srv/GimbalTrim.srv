@@ -1,0 +1,14 @@
+# Trim axis, or CLEAR to remove all trim.
+uint8 AXIS_X=0
+uint8 AXIS_Y=1
+uint8 AXIS_Z=2
+uint8 CLEAR=3
+# Trim axis, one of the constants above.
+uint8 axis
+# Trim steps, sign sets the direction; ignored with CLEAR.
+int8 steps
+---
+# True when the gimbal acknowledged every step.
+bool success
+# Refusal condition and the way out; empty on success.
+string message

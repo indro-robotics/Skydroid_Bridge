@@ -1,0 +1,22 @@
+# Photo target: the camera card, the host (a frame of every stream of the stored stream choice), or both.
+uint8 TARGET_CARD=0
+uint8 TARGET_HOST=1
+uint8 TARGET_BOTH=2
+# Target, one of TARGET_*.
+uint8 target
+---
+# Target state: off, on, refused, absent where the model has no such target.
+uint8 STATE_OFF=0
+uint8 STATE_ON=1
+uint8 STATE_REFUSED=2
+uint8 STATE_ABSENT=3
+# True when every requested target took the photo.
+bool success
+# Refusal condition and the way out of each refused target; empty on success.
+string message
+# Photo on the camera card, one of STATE_*.
+uint8 card
+# Photo on the host, one of STATE_*.
+uint8 host
+# Host photos, one per stream, in the camera's pictures folder of the media folder; empty unless host is STATE_ON.
+string[] host_files

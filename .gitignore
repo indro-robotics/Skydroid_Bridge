@@ -1,0 +1,10 @@
+build/
+install/
+log/
+build_*/
+install_*/
+run_logs/
+__pycache__/
+*.pyc
+*.egg-info/
+/config/cameras.yaml.bak

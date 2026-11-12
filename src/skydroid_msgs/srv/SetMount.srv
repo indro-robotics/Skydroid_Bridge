@@ -1,0 +1,15 @@
+# Mount: standard hanging install (PTZ 0A), inverted on top (PTZ 0B), nose install at an angle (C01 family).
+uint8 STANDARD=0
+uint8 INVERTED=1
+uint8 NOSE=2
+# Mount, one of the constants above that GimbalInfo mount_modes lists.
+uint8 mount
+# deg install angle with NOSE; NaN keeps the angle in effect, else the profile default.
+float32 install_angle_deg
+---
+# True when the mount was sent; the gimbal then repeats its setup, GimbalState condition reports it until it settles.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# deg install angle the camera reports after the write; NaN except with NOSE.
+float32 install_angle_deg

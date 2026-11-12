@@ -1,0 +1,21 @@
+# Storage to list, one of MediaFile STORAGE_*.
+uint8 storage
+# Stream to list; every stream by default.
+string stream
+# File kind filter: every kind, or one of MediaFile KIND_*.
+uint8 KIND_ALL=0
+uint8 KIND_VIDEO=1
+uint8 KIND_PHOTO=2
+# Kind to list, one of KIND_*.
+uint8 kind
+# True lists the camera card again before answering.
+bool rescan
+---
+# True when the storage answered.
+bool success
+# Refusal condition and the way out; empty on success.
+string message
+# Card access found at the last link-up: ftp, none or unknown.
+string card_access
+# Files of the storage, newest first.
+MediaFile[] files

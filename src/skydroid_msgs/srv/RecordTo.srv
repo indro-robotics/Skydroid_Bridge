@@ -1,0 +1,15 @@
+# Recording target: the camera card (REC), every stream on the host, or both.
+uint8 TARGET_CARD=0
+uint8 TARGET_HOST=1
+uint8 TARGET_BOTH=2
+# Target, one of TARGET_*.
+uint8 target
+# True starts recording on the target, false stops it.
+bool start
+---
+# True when every requested target reached the requested state.
+bool success
+# Refusal condition and the way out of each refused target; empty on success.
+string message
+# State of every target after the request.
+RecordingState state

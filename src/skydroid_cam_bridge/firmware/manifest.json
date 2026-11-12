@@ -1,0 +1,292 @@
+{
+ "source": "http://www.skydroid.xin/download/app/app-Remote-control-mcu-update.json",
+ "fetched": "2026-10-26T04:11:19Z",
+ "images": [
+  {
+   "name": "C10",
+   "kind": "gimbal",
+   "version": "1.7",
+   "file": "firmware/gimbal/C10/C10-1.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/c10/C10-1.7.bin",
+   "size": 33834,
+   "sha256": "6e309434402a09f9260d59faec7d340644df5ef1a6543789598a65ef4c95c948",
+   "last_modified": "Tue, 01 Jul 2025 08:53:52 GMT",
+   "notes": "2025.07.01  C10-1.7:\n1、优化算法，增强姿态纠正\n2、优化跟随模式\n3、优化温度和加速度校准"
+  },
+  {
+   "name": "C10P",
+   "kind": "gimbal",
+   "version": "1.6",
+   "file": "firmware/gimbal/C10P/C10P-1.6.bin",
+   "url": "http://file.skydroid.xin/gimbal/c10p/C10P-1.6.bin",
+   "size": 25078,
+   "sha256": "81dd48ba2335b01d4683573616639668554d76ada31fb85b6bb9e7550a7d42d5",
+   "last_modified": "Tue, 01 Jul 2025 08:54:18 GMT",
+   "notes": "2025.07.01  C10P-1.6:\n1、优化算法，增强姿态纠正\n2、支持单轴、双轴云台\n3、优化跟随模式\n4、修正角度输出\n5、优化温度和加速度校准"
+  },
+  {
+   "name": "C10Pro",
+   "kind": "camera",
+   "version": "0.3.4",
+   "file": "firmware/camera/C10Pro/upgrade_V0.3.4_20260201.pkg",
+   "url": "http://file.skydroid.xin/camera/c10pro/upgrade_V0.3.4_20260201.pkg",
+   "size": 4325764,
+   "sha256": "29489604dfe3fd6642a40923aabac9de0ad19370f95f672efec88b28f36c9279",
+   "last_modified": "Thu, 05 Feb 2026 06:14:47 GMT",
+   "notes": "V_0.3.4\n1、educe the size of I-frames to 100k"
+  },
+  {
+   "name": "C10Pro_1.1.0",
+   "kind": "camera",
+   "version": "0.0.7",
+   "file": "firmware/camera/C10Pro_1.1.0/0_0_7_update.zip",
+   "url": "http://file.skydroid.xin/camera/c10pro_1_1_0/0_0_7/update.zip",
+   "size": 13051274,
+   "sha256": "3c2d49a4738281311904492ab6b23e5671970b0fa6b45272844a0a5e53a22e4d",
+   "last_modified": "Fri, 24 Jul 2026 09:59:33 GMT",
+   "notes": "2026.07.24 V_0.0.7\n Change the MAC address to a static address"
+  },
+  {
+   "name": "C11Camera",
+   "kind": "camera",
+   "version": "0.3.7",
+   "file": "firmware/camera/C11Camera/0_3_7_update.zip",
+   "url": "http://file.skydroid.xin/camera/c11/0_3_7/update.zip",
+   "size": 11104823,
+   "sha256": "d04d891ede44179b2f3e1afe56f4186d0c60ea50b954c4b7a1334d83bfbba322",
+   "last_modified": "Thu, 15 Oct 2026 01:35:07 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C12Camera",
+   "kind": "camera",
+   "version": "1.6.3",
+   "file": "firmware/camera/C12Camera/1_6_3_update.zip",
+   "url": "http://file.skydroid.xin/camera/c12/1_6_3/update.zip",
+   "size": 13818852,
+   "sha256": "9ad459c7e67a4d5633b9c8b66bfdd9cf0bb501d97fb37857b84609a232df06cd",
+   "last_modified": "Fri, 14 Aug 2026 09:59:16 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C12Camera_1.2.1",
+   "kind": "camera",
+   "version": "1.7.6",
+   "file": "firmware/camera/C12Camera_1.2.1/1_7_6_update.zip",
+   "url": "http://file.skydroid.xin/camera/c12_1_2_1/1_7_6/update.zip",
+   "size": 14262802,
+   "sha256": "0f43fb5f4c3e34a7d6a2efb2219afcaaf242e3d871ac846c9455b2168236e513",
+   "last_modified": "Thu, 06 Aug 2026 02:26:51 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C12PROCamera",
+   "kind": "camera",
+   "version": "0.1.5",
+   "file": "firmware/camera/C12PROCamera/0_1_5_update.zip",
+   "url": "http://file.skydroid.xin/camera/c12pro/0_1_5/update.zip",
+   "size": 6048768,
+   "sha256": "39a65522c89ecf12a23b17bcd719ab130054de2b7d9060591345763c4861eec2",
+   "last_modified": "Sat, 17 Oct 2026 03:28:52 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C01",
+   "kind": "gimbal",
+   "version": "0.7",
+   "file": "firmware/gimbal/C01/C01-0.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/c01/C01-0.7.bin",
+   "size": 31850,
+   "sha256": "f9aa1d9524e99518457e6647ae7f1020967de467e9f92f058c7b25465bf327ba",
+   "last_modified": "Tue, 09 Dec 2025 05:48:23 GMT",
+   "notes": "2025.12.09  C01-0.7:\n、优化温度校准"
+  },
+  {
+   "name": "C01P",
+   "kind": "gimbal",
+   "version": "1.5",
+   "file": "firmware/gimbal/C01P/C01P-1.5.bin",
+   "url": "http://file.skydroid.xin/gimbal/c01p/C01P-1.5.bin",
+   "size": 34320,
+   "sha256": "fffb68d217abd9849347c8442821f72391ac7f3a158fbfdb87e79ef4e0a5a1b8",
+   "last_modified": "Fri, 07 Aug 2026 07:25:35 GMT",
+   "notes": "2026.08.07  C01P-1.5:\n 优化加速度滤波修正"
+  },
+  {
+   "name": "C11",
+   "kind": "gimbal",
+   "version": "1.7",
+   "file": "firmware/gimbal/C11/C11-1.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/c11/C11-1.7.bin",
+   "size": 41518,
+   "sha256": "92edb5735688c537c1d3da654fbc3a772264ea640d856cc7181de16986013262",
+   "last_modified": "Fri, 07 Aug 2026 07:26:02 GMT",
+   "notes": "2026.08.07  C11-1.7:\n1、优化AI跟踪和角度输出 \n2、优化部分已知问题"
+  },
+  {
+   "name": "C12",
+   "kind": "gimbal",
+   "version": "1.7",
+   "file": "firmware/gimbal/C12/C12-1.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/c12/C12-1.7.bin",
+   "size": 41166,
+   "sha256": "4f02c9f89909e1d8387b0f7fbc351a28b02b4128def9b2d6491c418847cc76ee",
+   "last_modified": "Fri, 07 Aug 2026 07:45:20 GMT",
+   "notes": "2026.08.07  C12-1.7:\n1、优化AI跟踪和角度输出 \n2、优化部分已知问题"
+  },
+  {
+   "name": "C12P",
+   "kind": "gimbal",
+   "version": "2.5",
+   "file": "firmware/gimbal/C12P/C12P-2.5.bin",
+   "url": "http://file.skydroid.xin/gimbal/c12p/C12P-2.5.bin",
+   "size": 46385,
+   "sha256": "2617c9eef23d9cdc633a924749dabf5002908e25b4a5c858bf95d7368fb130d4",
+   "last_modified": "Wed, 21 Oct 2026 10:18:41 GMT",
+   "notes": "2026.10.21  C12P-2.5:\n1、更新EKF，关闭飞控姿态修正 \n2、修复加计门限、模式切换异常、温度校准的问题"
+  },
+  {
+   "name": "C13",
+   "kind": "gimbal",
+   "version": "1.7",
+   "file": "firmware/gimbal/C13/C13-1.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/C13/C13-1.7.bin",
+   "size": 41694,
+   "sha256": "14b7c74e255db4048fc1cfc5206c471b835dfef5756064563d9c6db1d4aaa1a0",
+   "last_modified": "Fri, 07 Aug 2026 07:27:03 GMT",
+   "notes": "2026.08.07 C13-1.7：\n1、优化AI跟踪和角度输出 \n2、优化部分已知问题"
+  },
+  {
+   "name": "C13P",
+   "kind": "gimbal",
+   "version": "2.5",
+   "file": "firmware/gimbal/C13P/C13P-2.5.bin",
+   "url": "http://file.skydroid.xin/gimbal/C13P/C13P-2.5.bin",
+   "size": 46481,
+   "sha256": "2d1a6d0b5256a3a67d0f6742aff3308c017dbbbc40bcb8ee14fd2536b695def7",
+   "last_modified": "Thu, 15 Oct 2026 06:50:03 GMT",
+   "notes": "2026.10.15 C13P-2.5："
+  },
+  {
+   "name": "C14",
+   "kind": "gimbal",
+   "version": "1.7",
+   "file": "firmware/gimbal/C14/C14-1.7.bin",
+   "url": "http://file.skydroid.xin/gimbal/c14/C14-1.7.bin",
+   "size": 41514,
+   "sha256": "4c909ea0c72494abbad2decc7977738c2c2ff03711808c4fa5cdd7c416baddc6",
+   "last_modified": "Fri, 07 Aug 2026 07:27:27 GMT",
+   "notes": "2026.08.07 C14-1.7：\n1、优化AI跟踪和角度输出 \n2、优化部分已知问题"
+  },
+  {
+   "name": "C14P",
+   "kind": "gimbal",
+   "version": "2.5",
+   "file": "firmware/gimbal/C14P/C14P-2.5.bin",
+   "url": "http://file.skydroid.xin/gimbal/c14p/C14P-2.5.bin",
+   "size": 46494,
+   "sha256": "cc14e32b8915cc2ecd17ef385f0f253de1fff87c2215e24707e6b3bb9e09298c",
+   "last_modified": "Wed, 21 Oct 2026 10:19:01 GMT",
+   "notes": "2026.10.21  C14P-2.5:\n1、更新EKF，关闭飞控姿态修正 \n2、修复加计门限、模式切换异常、温度校准的问题"
+  },
+  {
+   "name": "C13Camera",
+   "kind": "camera",
+   "version": "0.4.4",
+   "file": "firmware/camera/C13Camera/0_4_4_update.zip",
+   "url": "http://file.skydroid.xin/camera/c13/0_4_4/update.zip",
+   "size": 14212306,
+   "sha256": "ad8edbf13055322d8a0bdd4259bfd25785df31eb600df40a82e9ad25b68e1b39",
+   "last_modified": "Tue, 18 Aug 2026 01:07:15 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C13Camera_1.1.0",
+   "kind": "camera",
+   "version": "0.4.4",
+   "file": "firmware/camera/C13Camera_1.1.0/0_4_4_update.zip",
+   "url": "http://file.skydroid.xin/camera/c13_1_1_0/0_4_4/update.zip",
+   "size": 14213015,
+   "sha256": "d34bb1e92af9f3b1c110ed2d9b36d0de6ac0c3692a384240dae17f5d4cf46990",
+   "last_modified": "Tue, 18 Aug 2026 01:03:52 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C14Camera",
+   "kind": "camera",
+   "version": "0.1.6",
+   "file": "firmware/camera/C14Camera/0_1_6_update.zip",
+   "url": "http://file.skydroid.xin/camera/c14/0_1_6/update.zip",
+   "size": 13677407,
+   "sha256": "5a0139d4c8f8bedb56d47bb7a30b2e1a662b6f181c4457ae68d44601417e8a46",
+   "last_modified": "Thu, 12 Mar 2026 10:11:32 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C14LITECamera",
+   "kind": "camera",
+   "version": "0.3.3",
+   "file": "firmware/camera/C14LITECamera/0_3_3_update.zip",
+   "url": "http://file.skydroid.xin/camera/c14lite/0_3_3/update.zip",
+   "size": 13102184,
+   "sha256": "4665c242b400865251751beab5b98f2fcc3317220db39790ff7a0b330f682c35",
+   "last_modified": "Fri, 14 Aug 2026 10:10:29 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C14PROCamera",
+   "kind": "camera",
+   "version": "0.6.0",
+   "file": "firmware/camera/C14PROCamera/0_6_0_update.zip",
+   "url": "http://file.skydroid.xin/camera/c14pro/0_6_0/update.zip",
+   "size": 5870684,
+   "sha256": "6764748ff806c0d22f61fbd833a4d5a949db0d255f9a35731f5d539d5f29bbe6",
+   "last_modified": "Sat, 24 Oct 2026 03:37:39 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C01Camera_1.3.0",
+   "kind": "camera",
+   "version": "1.7.5",
+   "file": "firmware/camera/C01Camera_1.3.0/1_7_5_update.zip",
+   "url": "http://file.skydroid.xin/camera/c01/1_7_5/update.zip",
+   "size": 9702972,
+   "sha256": "955bf8ebfc060641ab93c16c6f7bd8f16979aa3fcb1d0e78cc3e33d2d119f57a",
+   "last_modified": "Wed, 17 Dec 2025 02:31:14 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C01PROCamera_1.4.0",
+   "kind": "camera",
+   "version": "0.2.2",
+   "file": "firmware/camera/C01PROCamera_1.4.0/0_2_2_update.zip",
+   "url": "http://file.skydroid.xin/camera/c01pro/0_2_2/update.zip",
+   "size": 9587674,
+   "sha256": "37e8fef31e33aeb87cd9f2e07d6d858a90f0d94f2ae4c6c7b106720d8b7b6464",
+   "last_modified": "Mon, 12 Oct 2026 08:39:33 GMT",
+   "notes": "Update"
+  },
+  {
+   "name": "C20",
+   "kind": "gimbal",
+   "version": "1.0",
+   "file": "firmware/gimbal/C20/C20-1.0.bin",
+   "url": "http://file.skydroid.xin/gimbal/c20/C20-1.0.bin",
+   "size": 41211,
+   "sha256": "e059469b0c698ea111652adaee9825727a823fe1b20031303fa3a0e060633930",
+   "last_modified": "Thu, 03 Jul 2025 08:59:37 GMT",
+   "notes": "2025.07.01  C20-1.0:\n1、优化算法，增强姿态纠正\n2、优化滤波，消除共振\n3、优化跟随模式\n4、修正角度输出\n5、优化温度和加速度校准"
+  },
+  {
+   "name": "C12S",
+   "kind": "gimbal",
+   "version": "1.5",
+   "file": "firmware/gimbal/C12S/C12S-1.5.bin",
+   "url": "http://file.skydroid.xin/gimbal/c12/C12S-1.5.bin",
+   "size": 34594,
+   "sha256": "cf0d1c8280e0918ea8796c81a62ec843289dbe19be7e54e8f359b8f245240225",
+   "last_modified": "Tue, 01 Jul 2025 08:54:54 GMT",
+   "notes": "2025.07.01  C12S-1.5:\n1、修正角度输出\n2、优化校准"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+# IPv4 address to set.
+string ip
+# IPv4 gateway to set; by default the camera's own where it lies in the subnet of ip, else host 11 of that subnet.
+string gateway
+# IPv4 DNS server to set; unchanged by default.
+string dns
+# IPv4 backup DNS server to set; unchanged by default.
+string backup_dns
+# Must be true; false refuses the request.
+bool confirm
+---
+# True when the camera acknowledged every field.
+bool success
+# Refusal condition and the way out; empty on success.
+string message

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mavlinkcamera>
+    <definition version="24303">
+        <model>Generic</model>
+        <vendor>Skydroid</vendor>
+    </definition>
+    <parameters>
+        <parameter name="CAM_MODE" type="uint32" default="1" control="0">
+            <description>Camera mode</description>
+            <options>
+                <option name="Photo" value="0"/>
+                <option name="Video" value="1"/>
+                <option name="Survey" value="2"/>
+            </options>
+        </parameter>
+    </parameters>
+</mavlinkcamera>

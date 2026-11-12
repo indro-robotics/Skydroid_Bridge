@@ -1,0 +1,28 @@
+# Image source: a stored image, the latest image on the vendor server, a file on the host.
+uint8 SOURCE_STORED=0
+uint8 SOURCE_SERVER=1
+uint8 SOURCE_FILE=2
+# Source of the image, one of SOURCE_*.
+uint8 source
+# Part to update, one of FirmwareImage KIND_*.
+uint8 kind
+# Image name with SOURCE_STORED, as GetFirmwareStatus reports it.
+string name
+# Image version with SOURCE_STORED, as GetFirmwareStatus reports it.
+string version
+# Host path of the image with SOURCE_FILE.
+string path
+# Must be true; false refuses the request.
+bool confirm
+---
+# True when the part reports the pushed version.
+bool success
+# Failure condition and the way out; empty on success.
+string message
+# Version the part reports after the push; empty when unread.
+string version
+---
+# Push state as the push reports it, for example TRANSFERRING or UPGRADING.
+string state
+# percent of the push done, 0..100.
+uint8 percent
