@@ -12,6 +12,9 @@ import threading
 import time
 from typing import Optional
 
+import yaml
+
+from .. import config_store as cs
 from .. import control_plane as cp
 from .. import web_api
 
@@ -29,6 +32,15 @@ ZOOM_LENSES = ('tele', 'wide')
 STATUS_COLUMNS = ('CAMERA', 'LINK', 'MODEL', 'FIRMWARE', 'YAW', 'PITCH', 'ROLL', 'RECORDING', 'SD', 'VIDEO')
 NONE_CELL = '-'
 CAMERA_OPTIONAL = 'camera name; optional when one camera is configured'
+# The FIX line of a written node key, by the start web_api.node_unit names for it; the other starts have none.
+NODE_RESTART_FIX = {'ros': 'FIX: skydroidctl ros restart', 'mavlink': 'FIX: skydroidctl mavlink restart',
+                    'bridge': 'FIX: sudo systemctl restart skydroid_bridge.service'}
+CAMERA_RESTART_FIX = 'FIX: skydroidctl config reload'
+# Camera keys no settings field shows; put_camera_key itself takes name and identity.
+CAMERA_FILE_KEYS = tuple(k for k in web_api._TEMPLATE_SKIPPED['camera'] if k not in ('name', 'identity'))
+# The running camera reads its capture targets only from its Record targets, never from a reload of its file.
+CAMERA_TARGET_KEYS = ('recording.card', 'recording.host')
+CAMERA_LINK_KEYS = (cs.MAVLINK_LINK_KEY,) + tuple(cs.MAVLINK_ROUTE_KEYS)
 
 
 class Refused(Exception):
@@ -108,6 +120,12 @@ def _dump(obj) -> str:
     return json.dumps(cp.wire(obj), separators=(',', ':'))
 
 
+def yaml_line(value) -> str:
+    """value as one line of YAML flow style: true, 0, 192.168.144.50, [192.168.144.109/32]."""
+    text = yaml.safe_dump(cp.wire(value), default_flow_style=True, width=math.inf).strip()
+    return text[:-len('\n...')] if text.endswith('\n...') else text
+
+
 class Cli:
     def __init__(self, client: cp.ControlPlaneClient, as_json: bool, out=None):
         self.client = client
@@ -180,6 +198,8 @@ class Cli:
     def config(self, args) -> int:
         if args.config_op == 'show':
             return self.config_show()
+        if args.config_op == 'set':
+            return self.config_set(args)
         if args.config_op == 'reload':
             try:
                 restarted = list(self.client.reload() or [])
@@ -210,6 +230,145 @@ class Cli:
         self.say('\n'.join(f'# {p.get("file") or ""}\n{str(p.get("text") or "").rstrip()}\n' for p in parts if p)
                  .rstrip())
         return EXIT_OK
+
+    def config_set(self, args) -> int:
+        """One key of the node file, or with --camera of that camera's file, written through the web page's path."""
+        try:
+            value = yaml.safe_load(args.value)
+        except yaml.YAMLError as e:
+            raise Refused(f'{args.key}  value {args.value!r} not YAML: {str(e).splitlines()[0]}. Quote the value.')
+        from ..webui import attach_router
+        # The router refusals read this host's router, as in the web UI process.
+        attach_router(self.client)
+        name = None if args.camera is None else self.camera_of(args.camera)
+        if name is not None and not web_api.CAMERA_KEY_RE.match(args.key):
+            raise Refused(f'{name}.{args.key}  refused - no such camera field')
+        before = self._file_text(name)
+        if name is None:
+            _, reply = self.api.put_node_key({'path': args.key, 'value': value}, hidden=True)
+        elif args.key == cs.MAVLINK_LINK_KEY:
+            reply = self._set_link(name, value)
+        elif args.key in cs.MAVLINK_ROUTE_KEYS:
+            reply = self._set_route(name, args.key, value)
+        elif args.key in CAMERA_TARGET_KEYS and self.api._handle(name) is not None:
+            reply = self._set_target(name, args.key, value)
+        elif web_api._under(args.key, CAMERA_FILE_KEYS):
+            reply = self._set_file(name, args.key, value)
+        else:
+            _, reply = self.api.put_camera_key({'camera': name, 'path': args.key, 'value': value})
+        if not reply.get('ok'):
+            errors = [e for e in reply.get('errors') or () if isinstance(e, dict)]
+            why = web_api.without_subject((errors[0].get('message') if errors else '') or reply.get('message')
+                                          or 'refused')
+            subject = args.key if name is None else f'{name}.{args.key}'
+            return self.reply(reply if self.as_json else {'ok': False}, f'{subject}  {why}')
+        if name is not None and args.key == 'name' and isinstance(reply.get('value'), str):
+            name = reply['value']
+        lines = []
+        after = self._file_text(name)
+        if before is None or after is None or after != before:
+            try:
+                saved = reply['value'] if 'value' in reply else web_api.get_path(
+                    (self.client.camera_doc(name) or {}).get('doc') or {}, args.key, None)
+            except (cp.ControlPlaneError, ValueError, OSError):
+                saved = value
+            lines = [f'{args.key}  {yaml_line(saved)}']
+            if name is not None and args.key in CAMERA_LINK_KEYS:
+                # The lines the Node tab lists in its Apply confirmation.
+                lines += [str(e['text']) for e in reply.get('effects') or () if isinstance(e, dict) and e.get('text')]
+            lines += self._restart_fix(name, args.key, reply)
+        return self.reply(reply, '\n'.join(lines))
+
+    def camera_of(self, text: str) -> str:
+        """The camera name of a camera name, an <ip> or an <ip>:<port>."""
+        entries = [e for e in (self.client.camera_list() or {}).get('cameras') or () if isinstance(e, dict)]
+        names = [str(e.get('name')) for e in entries]
+        if text in names:
+            return text
+        ip, colon, port = text.partition(':')
+        found = [str(e.get('name')) for e in entries
+                 if str(e.get('ip')) == ip and (not colon or str(e.get('port')) == port)]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise Refused(f'{text}  {len(found)} cameras at this address: {", ".join(found)}. '
+                          'Name one, or give <ip>:<port>.')
+        raise Refused(f'{text}  not configured. Known: {", ".join(names) or "none"}.')
+
+    def _file_text(self, name: Optional[str]) -> Optional[str]:
+        """The text of the node file, or of camera name's file; None when it cannot be read."""
+        try:
+            got = self.client.camera_text(node=True) if name is None else self.client.camera_text(name)
+        except (cp.ControlPlaneError, ValueError, OSError):
+            return None
+        return str((got or {}).get('text') or '')
+
+    def _set_link(self, name: str, value) -> dict:
+        """mavlink.enabled of a camera as the Apply of the Node tab's Camera list writes it: true links that camera
+        alone."""
+        value = False if value is None else value
+        refusal = web_api.node_value_refusal({'type': 'bool'}, value)
+        if refusal is not None:
+            return {'ok': False, 'message': web_api.refusal_text(refusal)}
+        try:
+            cameras = self.api._fleet_cameras()
+        except Exception as e:
+            return self.api._config_error(e)[1]
+        if web_api.mavlink_linked(cameras.get(name) or {}) == value:
+            return self.api.mavlink_link()[1]
+        linked = next((n for n, b in cameras.items() if web_api.mavlink_linked(b)), None)
+        return self.api.apply({'link': name if value else None, 'base': {'link': linked}, 'confirm': True})[1]
+
+    def _set_route(self, name: str, key: str, value) -> dict:
+        """A listening port or component id of a camera as the Apply of the Node tab's MAVLink section writes it."""
+        value = web_api.ROUTE_DEFAULTS[key] if value is None else value
+        try:
+            cameras = self.api._fleet_cameras()
+        except Exception as e:
+            return self.api._config_error(e)[1]
+        base = self.api._in_force(name, cameras.get(name) or {}, key)
+        return self.api.apply({'cameras': {name: {key: value}}, 'base': {'cameras': {name: {key: base}}},
+                               'confirm': True})[1]
+
+    def _set_target(self, name: str, key: str, value) -> dict:
+        """recording.card or recording.host of a running camera as its Record targets set it: camera, then file."""
+        value = cs.get_path(cs.template('camera'), key, None) if value is None else value
+        return self.api.action(name, 'targets', {key.split('.', 1)[1]: value})[1]
+
+    def _set_file(self, name: str, key: str, value) -> dict:
+        """A camera key no settings field shows, written to the camera file with the checks of a settings field."""
+        try:
+            cameras = self.api._fleet_cameras()
+        except Exception as e:
+            return self.api._config_error(e)[1]
+        if name not in cameras:
+            return {'ok': False, 'message': f'{name}  not configured. Add the camera first.'}
+        block = cameras[name]
+        previous = cs.get_parts(block, web_api.camera_parts(block, key), None)
+        refusal = None if value is None else self.api._camera_refusal(cameras, name, key, value)
+        if refusal is not None:
+            return {'ok': False, 'message': web_api.refusal_text(refusal)}
+        if value is None or not cs._same_tree(value, previous):
+            try:
+                self.client.camera_write(name, {key: value})
+            except Exception as e:
+                return self.api._write_failed(e)[1]
+        return {'ok': True, 'restart_pending': self.api._restart_pending()}
+
+    def _restart_fix(self, name: Optional[str], key: str, reply: dict) -> list:
+        """The FIX line of a written key that applies at a restart; empty for a key that applies at once."""
+        if name is not None:
+            return [CAMERA_RESTART_FIX] if name in (reply.get('restart_pending') or ()) else []
+        unit = reply.get('restart')
+        if unit in ('ros', 'mavlink'):
+            try:
+                running = web_api.adapter_states(self.client.node_facts()).get(unit) is True
+            except cp.ControlPlaneError:
+                running = False
+            # The installer reads the node switches; the other keys of an adapter apply at its restart.
+            if key in cs.NODE_SWITCHES or not running:
+                return []
+        return [NODE_RESTART_FIX[unit]] if unit in NODE_RESTART_FIX else []
 
     def discover(self, args) -> int:
         body = {}
@@ -363,11 +522,15 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser('status', help='table of cameras')
     sub.add_parser('watch', help='status at 2 Hz until Ctrl-C')
     c = sub.add_parser('config', help='node file and camera files of the bridge')
-    csub = c.add_subparsers(dest='config_op', required=True, metavar='show|validate|reload')
+    csub = c.add_subparsers(dest='config_op', required=True, metavar='show|validate|reload|set')
     csub.add_parser('show', help='print the node file, then each camera file')
     sp = csub.add_parser('validate', help='list config errors')
     sp.add_argument('file', nargs='?', help='node file or camera file; default is the config of the bridge')
     csub.add_parser('reload', help='read the files again, then restart each camera whose file changed')
+    sp = csub.add_parser('set', help='write one key of the node file, or with --camera of that camera file')
+    sp.add_argument('--camera', help='camera name, <ip> or <ip>:<port>')
+    sp.add_argument('key', help='dotted key such as ros.domain_id')
+    sp.add_argument('value', help='YAML value such as true, 0 or [192.168.144.0/24]; null writes the default')
     d = sub.add_parser('discover', help='cameras answering on the subnets')
     d.add_argument('--subnet', action='append', help='subnet such as 192.168.144.0/24; repeatable')
     d.add_argument('--probe-timeout', type=float, dest='probe_timeout', default=None, help='probe reply wait, s')

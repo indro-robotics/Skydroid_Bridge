@@ -291,7 +291,7 @@ A camera found away from `identity.pinned_ip` gets an offer in its Camera sectio
 
 ### Node keys
 
-These keys of the node file apply to every camera; the `web` keys belong to the web UI and the `mavlink.camera_definition` keys to the MAVLink branch.
+These keys of the node file apply to every camera; the `web` keys belong to the web UI and the `mavlink.camera_definition` keys to the MAVLink branch. A node file that holds only some keys is valid, from the core's first start on: every absent key takes its default.
 
 | Key | Type | Default | Function |
 |---|---|---|---|

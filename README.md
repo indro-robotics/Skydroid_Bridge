@@ -74,6 +74,7 @@ The web UI is reachable at `http://<host-address>:8781/` from any machine on the
 | `skydroidctl armed` | armed, disarmed or unknown |
 | `skydroidctl logs setup` | the latest setup log |
 | `skydroidctl config validate`, `reload` | checks the node and camera files; reads them again and restarts each camera whose file changed |
+| `skydroidctl config set [--camera <camera>] <key> <value>` | writes one key of the node file, or of that camera's file, with the checks of the web UI |
 | `skydroidctl discover` | the cameras answering on the searched subnets |
 | `skydroidctl watch` | the camera table at 2 Hz until Ctrl-C |
 | `skydroidctl <command> <camera>` | camera commands: `settings`, `ptz`, `rate`, `angle`, `zoom`, `capture`, `record`, `center`, `down`, `stop`, `reboot`, `network-reset` |
@@ -98,7 +99,16 @@ An address change renames the file. Cameras of one model share a factory address
 skydroidctl config reload
 ```
 
-Node file keys apply when the core restarts.
+`skydroidctl config set` writes one key of the node file, or with `--camera` one key of a camera file, named by the camera's name, `<ip>` or `<ip>:<port>`. The value is read as YAML, and `null` writes the default. A written key prints `<key>  <value>`, followed by a `FIX:` line where it applies at an adapter or core restart or at a reload of the camera files.
+
+```bash
+skydroidctl config set discovery.subnets '[192.168.144.0/24]'
+skydroidctl config set --camera <camera> mavlink.enabled true
+```
+
+The node keys `ros.enabled` and `mavlink.enabled` apply at the first install; on an installed bridge, `skydroidctl ros on` and `skydroidctl mavlink on` switch the adapters.
+
+After an edit by hand, node file keys apply when the core restarts.
 
 ```bash
 sudo systemctl restart skydroid_bridge

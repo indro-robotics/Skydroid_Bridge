@@ -2713,9 +2713,9 @@ class WebApi:
     def _not_served(what: str, **extra) -> tuple:
         return 501, dict(extra, ok=False, message=f'{what}  not served. Update and restart skydroid_bridge.service.')
 
-    def put_node_key(self, body) -> tuple:
+    def put_node_key(self, body, *, hidden: bool = False) -> tuple:
         """Writes one node key {path, value} to the node file, or with camera a key of that camera's file; null
-        writes the default."""
+        writes the default. hidden also takes the node keys no Node tab field shows, with the same checks."""
         if isinstance(body, dict) and 'camera' in body:
             return self.put_camera_key(body)
         if not isinstance(body, dict) or not isinstance(body.get('path'), str) or 'value' not in body:
@@ -2727,7 +2727,7 @@ class WebApi:
             return self._schema_error(e)
         spec = specs.get(path)
         # The router section's Router file field and its Manage router file switch write their hidden keys here.
-        if spec is None or (spec.get('hidden') and path not in (ROUTER_CONF_KEY, ROUTER_MANAGE_KEY)):
+        if spec is None or (spec.get('hidden') and not hidden and path not in (ROUTER_CONF_KEY, ROUTER_MANAGE_KEY)):
             return 404, {'ok': False, 'path': path,
                          'message': 'refused - no such node field'}
         if not callable(getattr(self.context, 'node_write', None)):

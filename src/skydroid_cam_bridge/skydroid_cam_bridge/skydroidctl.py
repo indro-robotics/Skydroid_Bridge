@@ -22,8 +22,8 @@ EXIT_OK, EXIT_REFUSED, EXIT_USAGE = 0, 1, 2
 SWITCH_WAIT_S = 30.0
 POLL_S = 0.5
 SETUP_LOG = re.compile(r'^(\d+)_(install|update|uninstall)_.*\.log$')
-CAMERA_COMMANDS = ('watch, config, discover, settings, ptz, rate, angle, zoom, capture, record, center, down, stop, '
-                   'reboot, network-reset')
+CAMERA_COMMANDS = ('watch, config show|validate|reload|set, discover, settings, ptz, rate, angle, zoom, capture, '
+                   'record, center, down, stop, reboot, network-reset')
 
 
 def command_of(argv: list) -> Optional[str]:

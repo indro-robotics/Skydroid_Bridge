@@ -22,7 +22,7 @@ The bridge listens for the camera's autopilot link on 127.0.0.1 at `mavlink.endp
 
 ## Camera file keys
 
-These keys of a camera file configure its MAVLink branch; they are never ROS parameters. The MAVLink section of the Node tab sets them with Apply: Camera links one camera, and Listening port, Camera component id and Gimbal component id set its port and ids. Each change applies whether the vehicle is armed or not; while the camera's autopilot link is active, with an autopilot heartbeat within the last 5 s, the Apply confirmation adds `<camera> autopilot link active.`
+These keys of a camera file configure its MAVLink branch; they are never ROS parameters. The MAVLink section of the Node tab sets them with Apply: Camera links one camera, and Listening port, Camera component id and Gimbal component id set its port and ids. `skydroidctl config set --camera <camera>` sets each of them with the same checks and prints, after the written key, the lines the Apply confirmation lists. Each change applies whether the vehicle is armed or not; while the camera's autopilot link is active, with an autopilot heartbeat within the last 5 s, the Apply confirmation adds `<camera> autopilot link active.`
 
 | Key | Type | Default | Function |
 |---|---|---|---|
