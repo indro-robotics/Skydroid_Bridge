@@ -78,12 +78,11 @@
   const ACTION_WORDS = {
     rate: 'gimbal rate', angle: 'point to angle', ptz: 'gimbal mode', center: 'center gimbal', point_down: 'point down',
     stop: 'stop gimbal', capture: 'take photo', record: 'record video', zoom: 'zoom', lens: 'lens', palette: 'palette',
-    setting: 'camera setting', settings: 'camera settings', track_point: 'track point', track_stop: 'stop tracking',
+    setting: 'camera setting', settings: 'camera settings',
     refresh: 'reload from camera', network_reset: 'reset network settings', reboot: 'reboot camera', mount: 'mount',
     calibrate: 'calibrate gimbal', network: 'write address',
     vignetting: 'correct thermal vignetting', targets: 'capture targets', restart: 'restart',
     range: 'measure distance', ranging: 'rangefinder', ai_enable: 'on-camera AI',
-    track_index: 'track target',
   };
 
   // Board fields per ROS camera_calibration pattern; circle grids count circles, the others the Count switch unit.
@@ -557,21 +556,6 @@
   function streamText(name) {
     const s = String(name || '');
     return s.charAt(0).toUpperCase() + s.slice(1);
-  }
-
-  // The click as a fraction of the frame, which keeps its aspect ratio in the pane; a click on the bars is null.
-  function previewCoords(offsetX, offsetY, width, height, frameWidth, frameHeight) {
-    if (!(width > 0) || !(height > 0)) return null;
-    let w = width;
-    let h = height;
-    if (frameWidth > 0 && frameHeight > 0) {
-      const k = Math.min(width / frameWidth, height / frameHeight);
-      w = frameWidth * k;
-      h = frameHeight * k;
-    }
-    const x = (offsetX - (width - w) / 2) / w;
-    const y = (offsetY - (height - h) / 2) / h;
-    return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x: x, y: y };
   }
 
   // Width over height of a decoded frame; null until the frame has a size.
@@ -1185,7 +1169,6 @@
     if (!Array.isArray(targets)) return [];
     return targets.filter((b) => b && typeof b === 'object' && [b.x0, b.y0, b.x1, b.y1].every(finite) &&
       b.x1 > b.x0 && b.y1 > b.y0 && (b.stream || mainStream) === stream).map((b) => ({
-      index: finite(b.index) ? b.index : null,
       text: [b.class ? SkyUI.plainText(b.class) : 'Target',
         finite(b.confidence) ? Math.round(b.confidence * 100) + ' %' : ''].filter(Boolean).join(' '),
       left: percent(b.x0), top: percent(b.y0), width: percent(b.x1 - b.x0), height: percent(b.y1 - b.y0),
@@ -1799,10 +1782,6 @@
     zoomLockShown = null;
     ui.targetsState.textContent = '';
     Object.keys(switches).forEach((k) => Object.assign(switches[k], { pending: false, refusal: '' }));
-    // A click on a pane tracks the clicked point on a point tracking model; the pane's hover text states it.
-    const tracks = hasCap(set, 'cap:can_track_point');
-    [ui.previewSlot, ui.previewSlot2].forEach((n) => setHelp(n, tracks ? pageHelp('preview-click') : ''));
-    [ui.aiTargets, ui.aiTargets2].forEach((n) => setHelp(n, pageHelp('ai-targets')));
 
     ui.zoomTitle.textContent = zoomTitle(set);
     if (zoomSender) zoomSender.stop();
@@ -2312,9 +2291,7 @@
       box.dataset.shown = key;
       box.textContent = '';
       targetBoxes(targets, slotStreams[i] || '', main).forEach((b) => {
-        const n = el('button', { type: 'button', class: 'ai-box', text: b.text, 'aria-label': 'Track ' + b.text,
-          title: pageHelp('ai-targets') || null,
-          onclick: () => (b.index !== null ? post('track_index', { index: b.index }) : undefined) });
+        const n = el('span', { class: 'ai-box', text: b.text });
         n.style.left = b.left;
         n.style.top = b.top;
         n.style.width = b.width;
@@ -2899,6 +2876,15 @@
     return settingSpec(key).label || SkyUI.plainText(key);
   }
 
+  // A select keeps a value outside its choices as an option that cannot be picked: a camera read-back never shows blank.
+  function holdOption(f, input, v) {
+    if (input.tagName !== 'SELECT' || !known(v)) return;
+    const value = String(v);
+    if (Array.from(input.options).some((o) => o.value === value)) return;
+    input.insertBefore(el('option', { value: value, text: shownSetting(f, v), disabled: true,
+      'data-cap': 'setting:' + f.name }), input.firstChild);
+  }
+
   function settingField(f) {
     const spec = settingSpec(f.name);
     const id = 'setting-' + f.name.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -2915,6 +2901,7 @@
       input = SkyUI.toggle(el('input', { type: 'checkbox', id: id, checked: !!f.value, title: spec.help || null }));
     } else if (choices) {
       input = el('select', { id: id }, choices.map((v) => el('option', { value: v, text: shownSetting(f, v), 'data-cap': cap })));
+      holdOption(f, input, f.value);
       input.value = String(f.value);
     } else if (f.type === 'int') {
       input = el('input', {
@@ -2957,8 +2944,12 @@
   function showSetting(f, value) {
     const b = settingsBound[f.name];
     if (!b) return;
-    if (b.input.type === 'checkbox') SkyUI.setToggle(b.input, !!value);
-    else b.input.value = known(value) ? String(value) : '';
+    if (b.input.type === 'checkbox') {
+      SkyUI.setToggle(b.input, !!value);
+    } else {
+      holdOption(f, b.input, value);
+      b.input.value = known(value) ? String(value) : '';
+    }
     if (b.reset) showReset(b.reset, f.value, f.default, (v) => shownSetting(f, v));
   }
 
@@ -3596,12 +3587,6 @@
         renderStale();
       });
       img.addEventListener('error', () => previewFailed(i));
-      img.addEventListener('click', (ev) => {
-        if (!slotStreams[i] || !hasCap(currentCaps(), 'cap:can_track_point')) return;
-        const p = previewCoords(ev.offsetX, ev.offsetY, img.clientWidth, img.clientHeight, img.naturalWidth,
-          img.naturalHeight);
-        if (p) post('track_point', { x: p.x, y: p.y, stream: slotStreams[i] });
-      });
     });
 
     const simple = { 'btn-center': 'center', 'btn-point-down': 'point_down', 'btn-range': 'range' };

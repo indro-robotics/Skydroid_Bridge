@@ -258,7 +258,7 @@ button:not(:disabled):is(:active, .pressed) { box-shadow: inset 0 0 0 100vmax co
   justify-content: center;
   overflow: hidden;
 }
-.preview img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: crosshair; }
+.preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .preview .hint { color: #aab; font-size: 13px; padding: 12px; text-align: center; }
 /* Box and marker percents are fractions of the frame: the pane takes the frame's aspect ratio, so the frame fills it. */
 .ai-boxes { position: absolute; inset: 0; pointer-events: none; }
@@ -274,14 +274,10 @@ button:not(:disabled):is(:active, .pressed) { box-shadow: inset 0 0 0 100vmax co
   justify-content: flex-start;
   padding: 0 3px;
   border: 2px solid var(--warn);
-  border-radius: 0;
-  background: transparent;
   color: #fff;
   font-size: 11px;
   line-height: 1.3;
   overflow: hidden;
-  cursor: pointer;
-  pointer-events: auto;
 }
 .ai-landing {
   position: absolute;

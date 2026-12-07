@@ -53,7 +53,7 @@ ANSWER_ACTIONS = ('calibrate', 'reboot', 'network_reset', 'vignetting')
 # Actions that go out once with no reply awaited on a model that never answers them.
 SENT_ACTIONS = ANSWER_ACTIONS + ('ptz', 'center', 'point_down')
 # Actions served only where the profile in force offers the feature: (vendor_features key, words of the refusal).
-FEATURE_ACTIONS = {'ai_enable': ('ai_enable', 'AI switch'), 'track_index': ('targets', 'target list'),
+FEATURE_ACTIONS = {'ai_enable': ('ai_enable', 'AI switch'),
                    'range': ('range', 'rangefinder'), 'ranging': ('range', 'rangefinder')}
 SINK_RE = re.compile(r'^udp://(?P<host>[^:/\s]+):(?P<port>[0-9]{1,5})$')
 SINK_EXAMPLE = '192.168.144.20:5600'
@@ -1606,13 +1606,6 @@ def _act_mount(cam, body):
             'gimbal_state': state.get('gimbal_state', ''), 'gimbal_state_left_s': state.get('gimbal_state_left_s')}
 
 
-def _act_track_point(cam, body):
-    x, y = _num(body, 'x'), _num(body, 'y')
-    if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
-        raise BadRequest(f'x {x:g} y {y:g} outside 0 to 1')
-    return cam.track_point(x, y)
-
-
 def _act_ranging(cam, body):
     """The rangefinder reads every 500 ms while on; the reply is the switch state the camera accepted."""
     return 'on' if cam.set_ranging(_boolean(body, 'on')) else 'off'
@@ -1620,14 +1613,6 @@ def _act_ranging(cam, body):
 
 def _act_ai_enable(cam, body):
     return cam.ai_enable(_boolean(body, 'on'))
-
-
-def _act_track_index(cam, body):
-    """Tracks the target the camera numbered index in its target list."""
-    index = _num(body, 'index')
-    if not float(index).is_integer() or index < 0:
-        raise BadRequest(f'index {index:g} is not a whole number of 0 or more')
-    return cam.track_index(int(index))
 
 
 def action_timeout_s(action: str) -> float:
@@ -1683,9 +1668,6 @@ ACTIONS: dict = {
     'palette': _act_palette,
     'setting': _act_setting,
     'settings': _act_settings,
-    'track_point': _act_track_point,
-    'track_index': _act_track_index,
-    'track_stop': lambda cam, body: cam.stop_tracking(),
     'ai_enable': _act_ai_enable,
     'range': lambda cam, body: cam.measure_range(),
     'ranging': _act_ranging,
@@ -3104,8 +3086,13 @@ class WebApi:
                 value = saved.get(row.get('key'))
                 row = dict(row, value=value if value is not None else getattr(s, 'default', None))
             if s is not None:
+                labels = setting_value_labels(s.name, s)
+                # Every code the camera can read back keeps its name on the page.
+                names = INT_CHOICES.get(s.name)
+                if names and s.type == 'int':
+                    labels = dict({str(i): n for i, n in enumerate(names)}, **(labels or {}))
                 row = dict(row, type=s.type, values=s.values, range=s.range, tag=s.tag, default=s.default,
-                           group=_frame_group(s), labels=setting_value_labels(s.name, s),
+                           group=_frame_group(s), labels=labels,
                            section=setting_section(s.name), choices=setting_choices(s))
             out.append(row)
         return 200, jsonable({'ok': True, 'settings': out})
@@ -7258,7 +7245,6 @@ CONTROL_TEXTS = (
     ('last-error', 'Last error', ''),
     ('stream-choice', 'Stream', 'A capture saves every stream shown.'),
     ('preview-img', 'Live preview', ''),
-    ('preview-click', 'Click the preview to track a point', 'Starts tracking at the clicked point.'),
     ('preview-hint', '', ''),
     ('preview-stale', '', ''),
     ('stream-url', 'Stream URL', 'Any number of clients.'),
@@ -7331,7 +7317,7 @@ CONTROL_TEXTS = (
     ('btn-zoom-in', 'Zoom in', ''),
     ('btn-zoom-out', 'Zoom out', ''),
     ('ai-enable', 'On-camera AI', ''),
-    ('ai-targets', 'Targets', 'Click a box to track it.'),
+    ('ai-targets', 'Targets', ''),
     ('ai-landing', 'Landing target', ''),
     ('gateway', 'Gateway', ''),
     ('btn-reboot', 'Reboot camera', ''),

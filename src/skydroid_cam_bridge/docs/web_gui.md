@@ -36,7 +36,7 @@ These rules apply on every page and to every camera model:
 - A section with fewer than three controls on a model joins the section named for it; Manual operation and Camera calibration never join another, and no section joins Manual operation. A closed section shows its title only.
 - On the camera view a value is written the moment it changes: a box, a switch or a choice at once, a field on Enter or when it loses focus. On the configuration page and the Node tab each change waits for the Apply of its card. A reset icon, a small square right after its control, appears only where the value differs from the default, and its hover names the default.
 - A field accepts only its type (whole number, decimal, IP address or text); on focus a greyed example is shown beside it.
-- A number with a small set of valid values on the model is a drop-down of those values.
+- A number with a small set of valid values on the model is a drop-down of those values; a value the camera reads back outside them shows as one more entry that cannot be picked.
 - On and off settings are switches; checkboxes are used where several items are selected from a set.
 
 ## Camera view
@@ -71,7 +71,7 @@ An angle, Center gimbal or Point down whose target the attitude does not approac
 
 The preview shows each stream from the bridge's relay, which also serves the stream at `rtsp://<host-address>:8554/<camera>/<stream>`. Each pane keeps the aspect ratio of its stream and shows up to Preview frame rate frames per second (10 by default); one stream fills the width of the preview area up to the screen height, and Both shows the streams side by side at one height, stacked on a narrow screen. A pane whose stream fails to load shows the reason, and a pane whose stream stops delivering reads `Visible: no new frames` and opens a new connection every 10 s until frames arrive. Each browser's preview adapts its frame size and JPEG quality to that browser's link, from a small frame up to the stream size, while the frame rate holds.
 
-Clicking the preview of a point tracking model starts tracking at the clicked point. On a model whose camera detects targets, each reported target shows as a box with its class and confidence, and clicking a box tracks that target; a detected landing tag shows as a marker on the main stream. On-camera AI in the Image section switches the camera's own target detection on and off.
+On a model whose camera detects targets, each reported target shows as a box with its class and confidence; a detected landing tag shows as a marker on the main stream. On-camera AI in the Image section switches the camera's own target detection on and off.
 
 The line directly under the preview starts with the stream choice Visible, Thermal and Both on a two-stream model, followed by the status line. The choice is saved for the camera and selects the streams a capture saves.
 
@@ -433,7 +433,6 @@ The camera actions take these bodies; `mount`, `network`, `network_reset` and `r
 | `zoom` | `{preset}`, `{direction}`, `{step, seq}` or `{continuous}` | `direction` one step, `in` or 1, `out` or -1; `continuous` 1, -1 or 0 to stop |
 | `lens` | `{lens}` | `tele` or `wide` |
 | `palette`, `setting`, `settings` | `{name}`, `{key, value}`, `{values}` | camera settings |
-| `track_point`, `track_index`, `track_stop` | `{x, y}`, `{index}`, `{}` | image tracker; `index` is the camera's number of a reported target |
 | `ai_enable` | `{on}` | on-camera AI |
 | `range`, `ranging` | `{}`, `{on}` | one range in metres; a read every 500 ms while on |
 | `refresh` | `{}` | every camera setting read again |
