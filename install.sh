@@ -2093,14 +2093,15 @@ sys.exit(0 if json.loads(buf.decode('utf-8')).get('ok') else 1)
 PY
 }
 
-# Units still activating get up to 120 s, so a resumed run at boot never reads a starting core as failed.
+# A queued job or a start or stop in progress gets up to 120 s; a restart job leaves the old instance reading active until it runs.
 wait_settled() {
     local deadline=$(( SECONDS + 120 )) u busy
     while :; do
         busy=0
         for u in "$@"; do
-            [[ "$(unit_state "${u}")" != activating ]] || busy=1
+            case "$(unit_state "${u}")" in activating|deactivating|reloading) busy=1 ;; esac
         done
+        [[ -z "$("${SYSTEMCTL[@]}" list-jobs --no-legend "$@" 2> /dev/null)" ]] || busy=1
         (( busy && SECONDS < deadline )) || return 0
         sleep 2
     done
