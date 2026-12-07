@@ -670,7 +670,7 @@ add_profile() {
     fi
     # The pending record is written first, so a cut between the add and the created record still marks the profile as created.
     record nm "${name}" pending "${uuid}" || return 1
-    argv=(connection add type ethernet con-name "${name}" ifname "${port}" connection.uuid "${uuid}" connection.autoconnect no)
+    argv=(connection add type ethernet con-name "${name}" ifname "${port}" connection.autoconnect no)
     if [[ "${name}" == "${G30_NAME}" ]]; then
         argv+=(ipv4.method auto)
     else
