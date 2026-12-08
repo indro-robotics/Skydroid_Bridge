@@ -52,6 +52,7 @@
     calibration: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream),
     calibrationCapture: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/capture',
     calibrationCommit: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/commit',
+    calibrationCalibrate: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/calibrate',
     calibrationMode: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/mode',
     calibrationCorners: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/corners',
     calibrationFile: (camera, stream) => '/api/cameras/' + enc(camera) + '/calibration/' + enc(stream) + '/file',
@@ -102,6 +103,12 @@
     '5x5_1000', '6x6_50', '6x6_100', '6x6_250', '6x6_1000', '7x7_50', '7x7_100', '7x7_250', '7x7_1000'];
   // While a camera calibration runs, a read of the board corners starts this often when none is in flight.
   const CAL_POLL_MS = 200;
+  // Wait before a board preview the bridge did not start is posted again, and after an edit before its post.
+  const CAL_PREVIEW_RETRY_MS = 2000;
+  const CAL_PREVIEW_EDIT_MS = 250;
+  // The four coverage bars and the status value each one shows.
+  const CAL_COVERAGE = [['camcalCoverX', 'x'], ['camcalCoverY', 'y'], ['camcalCoverSize', 'size'],
+    ['camcalCoverSkew', 'skew']];
   // Fields Space leaves alone while a camera calibration runs: typing in them never captures a frame.
   const TYPING_INPUTS = ['text', 'number', 'search', 'email', 'url', 'password', 'tel'];
 
@@ -1259,7 +1266,7 @@
     return out;
   }
 
-  // One stream's calibration, the first unless named: readout text and which of Apply, Remove, Clear frames it offers.
+  // One stream's calibration, the first unless named: readout text, the capture hint, and Calibrate and Remove offered.
   function lensCalView(cam, stream) {
     const all = cam && cam.lens_calibration && typeof cam.lens_calibration === 'object' &&
       !Array.isArray(cam.lens_calibration) ? cam.lens_calibration : null;
@@ -1275,11 +1282,13 @@
     const message = typeof s.message === 'string' ? s.message : '';
     const stored = s.stored === true;
     let text = '';
-    if (mode) {
-      if (message) text = message;
-      else if (phase !== 'starting') text = 'Space captures a frame';
-    } else if (phase === 'solving') text = '';
-    else if (phase === 'solved') {
+    if (mode) text = phase === 'solving' ? 'Solving ' + frames + ' frames' : message;
+    else if (phase === 'solving') text = '';
+    else if (phase === 'saved') {
+      const px = result ? result.rms_px : undefined;
+      text = 'Saved ' + (result && typeof result.path === 'string' ? result.path : 'the calibration') + ', error ' +
+        (finite(px) ? px.toFixed(2) : '-') + ' px';
+    } else if (phase === 'solved') {
       const n = result && finite(result.frames) ? result.frames : frames;
       const px = result ? [result.rms_px, result.rms].find(finite) : undefined;
       // Names the model solved: after the solve the Lens model buttons unlock and can show another one.
@@ -1292,10 +1301,12 @@
     // The counter beside Stop calibration: the kept frames, against the solve minimum until it is reached.
     const counter = !mode ? '' : (frames < min ? frames + ' of ' + min + ' frames' : frames + ' frames');
     return {
-      stream: name, mode: mode, phase: phase, frames: frames, framesMin: min, found: s.found === true, stored: stored,
+      stream: name, mode: mode, preview: !mode && s.preview === true, phase: phase, frames: frames, framesMin: min,
+      found: s.found === true, stored: stored,
       file: typeof s.file === 'string' ? s.file : '', board: obj(s.board),
-      result: result, message: message, text: text, counter: counter,
-      apply: !mode && phase === 'solved', remove: !mode && stored, clear: !mode && frames > 0 && phase !== 'solving',
+      result: result, message: message, text: text, counter: counter, coverage: obj(s.coverage) || {},
+      hint: mode && phase !== 'starting', calibrate: mode && phase === 'capturing' && min > 0 && frames >= min,
+      remove: !mode && stored,
     };
   }
 
@@ -1492,7 +1503,7 @@
     { svg: 'calCorners', frame: 'calCornersFrame', line: 'calCornersLine', dots: 'calCornersDots' },
     { svg: 'calCorners2', frame: 'calCornersFrame2', line: 'calCornersLine2', dots: 'calCornersDots2' },
   ];
-  // Calibrate the lens: on or off, board draft and its edits, last status board, requests in flight, corners drawn.
+  // Calibration: on or off, board draft and its edits, last status board, requests in flight, corners drawn.
   const CAL_DRAFT = { pattern: 'chessboard', count_unit: 'corners', lens_model: 'pinhole' };
   let calOpen = false;
   let calDraft = Object.assign({}, CAL_DRAFT);
@@ -1501,6 +1512,14 @@
   let calRunShown = '';
   let calBusy = false;
   let calCapturing = false;
+  // The board preview: last post, its time, retry allowed, post in flight, refusal shown, where it runs, edit timer.
+  let calPreviewSent = '';
+  let calPreviewAt = 0;
+  let calPreviewRetry = true;
+  let calPreviewBusy = false;
+  let calPreviewSaid = false;
+  let calPreviewOf = null;
+  let calPreviewTimer = null;
   let cornersInflight = false;
   let cornersSeq = null;
   let cornersSlot = -1;
@@ -2466,6 +2485,7 @@
     const take = () => {
       calDraft[key] = key === 'dictionary' ? input.value : numberOrNull(input);
       calDraftEdited = true;
+      previewSoon();
     };
     input.addEventListener('input', take);
     input.addEventListener('change', take);
@@ -2519,7 +2539,71 @@
     return Object.assign({}, calDraft, { pattern: ui.camcalPattern.value });
   }
 
-  // Calibrate the lens: off hides the settings and Start calibration; it stays on while a calibration runs.
+  // The calibration stream as the only stream on view: the board preview and Start calibration need it.
+  function calStreamAlone(v) {
+    return !!v && slotStreams.length === 1 && slotStreams[0] === v.stream;
+  }
+
+  // Ends the preview this page started; a calibration the bridge runs in its place stays on.
+  function endCalPreview() {
+    const mine = calPreviewOf;
+    calPreviewOf = null;
+    calPreviewSent = '';
+    if (calPreviewTimer !== null) clearTimeout(calPreviewTimer);
+    calPreviewTimer = null;
+    if (calPreviewSaid) answer(ui.camcalResult, true, '');
+    calPreviewSaid = false;
+    if (!mine) return;
+    if (mine.name === selected) patchLensStatus(mine.name, mine.stream, { preview: false });
+    Sky.api('POST', ROUTES.calibrationMode(mine.name, mine.stream), { on: false, preview: true });
+  }
+
+  // Calibration on runs the board detection of the settings entered; a refused board is posted again once edited.
+  function syncCalPreview() {
+    const name = selected;
+    const v = lensCalView(currentCam());
+    if (!(calOpen && name && v && !v.mode && v.phase !== 'solving' && !calBusy && !linkLost && calStreamAlone(v))) {
+      endCalPreview();
+      return;
+    }
+    if (calPreviewBusy) return;
+    const stream = v.stream;
+    const body = Object.assign({ on: true, preview: true }, calBoardRequest(boardDraft()));
+    const sent = JSON.stringify([name, stream, body]);
+    const waiting = !calPreviewRetry || Date.now() - calPreviewAt < CAL_PREVIEW_RETRY_MS;
+    if (sent === calPreviewSent && (v.preview || waiting)) return;
+    calPreviewSent = sent;
+    calPreviewAt = Date.now();
+    calPreviewRetry = true;
+    calPreviewBusy = true;
+    Sky.api('POST', ROUTES.calibrationMode(name, stream), body).then((reply) => {
+      calPreviewBusy = false;
+      if (name !== selected) return;
+      if (reply.ok) {
+        if (reply.preview === true) {
+          calPreviewOf = { name: name, stream: stream };
+          patchLensStatus(name, stream, { preview: true });
+        }
+        if (calPreviewSaid) answer(ui.camcalResult, true, '');
+        calPreviewSaid = false;
+      } else {
+        calPreviewRetry = reply.status !== 400;
+        calPreviewSaid = true;
+        answer(ui.camcalResult, false, calText(reply, name, stream) || 'board detection refused');
+      }
+      renderLensCalibration(currentCam());
+    });
+  }
+
+  function previewSoon() {
+    if (calPreviewTimer !== null) clearTimeout(calPreviewTimer);
+    calPreviewTimer = setTimeout(() => {
+      calPreviewTimer = null;
+      syncCalPreview();
+    }, CAL_PREVIEW_EDIT_MS);
+  }
+
+  // Calibration: off hides the settings and ends the board detection; it stays on while a calibration runs.
   function setCalOpen(want) {
     const v = lensCalView(currentCam());
     if (!want && (calBusy || (!!v && v.mode))) {
@@ -2550,6 +2634,7 @@
   }
 
   function resetLensCalibration() {
+    endCalPreview();
     calOpen = false;
     calDraft = Object.assign({}, CAL_DRAFT);
     calDraftEdited = false;
@@ -2572,7 +2657,7 @@
     SkyUI.setToggle(ui.camcalEnable, open);
     ui.camcalEnable.disabled = on || calBusy;
     absent(ui.camcalBoard, !open);
-    const shown = !!v && slotStreams.indexOf(v.stream) >= 0;
+    const shown = calStreamAlone(v);
     const b = ui.btnCamcalToggle;
     b.textContent = on ? 'Stop calibration' : 'Start calibration';
     setPressed(b, on);
@@ -2581,22 +2666,30 @@
     settingControls().forEach((n) => { n.disabled = on || solving || calBusy; });
     ui.camcalCount.textContent = open ? v.counter : '';
     absent(ui.camcalCount, !(open && on));
-    absent(ui.btnCamcalApply, !(open && v.apply));
+    absent(ui.btnCamcalSolve, !(open && v.calibrate));
+    ui.btnCamcalSolve.disabled = calBusy || linkLost;
     absent(ui.btnCamcalRemove, !(open && v.remove));
-    absent(ui.btnCamcalClear, !(open && v.clear));
-    const hint = open && !on && !shown ? 'Show the ' + streamText(v.stream) + ' stream.' : '';
+    absent(ui.camcalHint, !(open && v.hint));
+    absent(ui.camcalCoverage, !(open && on));
+    if (open) CAL_COVERAGE.forEach((k) => { ui[k[0]].value = finite(v.coverage[k[1]]) ? v.coverage[k[1]] : 0; });
+    const hint = open && !on && !shown ? 'Show the ' + streamText(v.stream) + ' stream alone.' : '';
     // The hint follows as a sentence of its own; a bridge message already ends with a period.
     ui.camcalState.textContent = open ? [v.text, hint].filter(Boolean).join(/\.$/.test(v.text) ? ' ' : '. ') : '';
     absent(ui.camcalState, !ui.camcalState.textContent);
+    syncCalPreview();
   }
 
-  // Start posts the draft board with the mode on; Stop posts it off and shows the solve the reply names.
+  // Start posts the draft board with the mode on, replacing the preview; Stop posts it off, which drops the frames.
   async function toggleLensCalibration() {
     const name = selected;
     const v = lensCalView(currentCam());
     if (typeof ui.btnCamcalToggle.blur === 'function') ui.btnCamcalToggle.blur();
     if (!name || !v || calBusy || ui.btnCamcalToggle.disabled) return;
     const on = !v.mode;
+    if (on) {
+      calPreviewOf = null;
+      calPreviewSent = '';
+    }
     calBusy = true;
     answer(ui.camcalResult, true, '');
     renderLensCalibration(currentCam());
@@ -2623,7 +2716,7 @@
   async function captureLensFrame() {
     const name = selected;
     const v = lensCalView(currentCam());
-    if (!name || !v || !v.mode || calCapturing) return;
+    if (!name || !v || !v.mode || calCapturing || calBusy) return;
     calCapturing = true;
     answer(ui.camcalResult, true, '');
     const shown = cornersSlot >= 0 && cornersSeq !== null ? { seq: cornersSeq } : {};
@@ -2631,18 +2724,41 @@
     calCapturing = false;
     if (name !== selected) return;
     if (finite(reply.frames)) patchLensStatus(name, v.stream, { frames: reply.frames });
+    if (reply.coverage && typeof reply.coverage === 'object') {
+      patchLensStatus(name, v.stream, { coverage: reply.coverage });
+    }
     if (!reply.ok) answer(ui.camcalResult, false, calText(reply, name, v.stream) || 'capture refused');
     renderLensCalibration(currentCam());
   }
 
+  // Calibrate solves the kept frames: a solved lens is stored and ends the run, a failed solve leaves the run on.
+  async function calibrateLens() {
+    const name = selected;
+    const v = lensCalView(currentCam());
+    if (!name || !v || !v.calibrate || calBusy) return;
+    const stream = v.stream;
+    calBusy = true;
+    answer(ui.camcalResult, true, '');
+    patchLensStatus(name, stream, { phase: 'solving' });
+    renderLensCalibration(currentCam());
+    const reply = await Sky.api('POST', ROUTES.calibrationCalibrate(name, stream), {});
+    if (name !== selected) return;
+    calBusy = false;
+    if (reply.ok) {
+      takeRestartPending(reply);
+      patchLensStatus(name, stream, { mode: false, phase: 'saved', frames: 0, result: reply.result, message: '',
+        stored: true, file: reply.file });
+      hideCorners();
+    } else {
+      patchLensStatus(name, stream, { phase: 'capturing' });
+      answer(ui.camcalResult, false, calText(reply, name, stream) || 'calibration refused');
+    }
+    renderLensCalibration(currentCam());
+  }
+
   const CAL_ACTIONS = {
-    apply: { button: 'btnCamcalApply', method: 'POST', route: ROUTES.calibrationCommit, body: {},
-      restart: true, fields: { phase: 'off', frames: 0, result: null, message: '',
-        stored: true } },
     remove: { button: 'btnCamcalRemove', method: 'DELETE', route: ROUTES.calibration, body: { confirm: true },
       restart: true, fields: { stored: false, file: null } },
-    clear: { button: 'btnCamcalClear', method: 'DELETE', route: ROUTES.calibrationCapture, body: {},
-      fields: { phase: 'off', frames: 0, result: null, message: '' } },
   };
 
   async function lensCalAction(kind) {
@@ -2710,7 +2826,8 @@
   function pollCorners() {
     if (cornersInflight || !selected) return;
     const v = lensCalView(currentCam());
-    const i = v && v.mode ? slotStreams.indexOf(v.stream) : -1;
+    // A preview draws on the page that has Calibration on alone, so no other page keeps it running.
+    const i = v && (v.mode || (v.preview && calOpen)) ? slotStreams.indexOf(v.stream) : -1;
     if (i < 0) {
       if (cornersSlot >= 0) hideCorners();
       return;
@@ -3491,8 +3608,9 @@
       'ranging-state', 'vignetting-result',
       'camcal-enable', 'camcal-board', 'camcal-lens-pinhole', 'camcal-lens-fisheye', 'camcal-unit', 'camcal-unit-field',
       'camcal-count',
-      'camcal-pattern', 'camcal-board-fields', 'btn-camcal-toggle', 'btn-camcal-apply', 'btn-camcal-remove',
-      'btn-camcal-clear', 'camcal-state', 'camcal-result', 'cal-corners', 'cal-corners-line', 'cal-corners-dots',
+      'camcal-pattern', 'camcal-board-fields', 'btn-camcal-toggle', 'btn-camcal-solve', 'btn-camcal-remove',
+      'camcal-hint', 'camcal-coverage', 'camcal-cover-x', 'camcal-cover-y', 'camcal-cover-size', 'camcal-cover-skew',
+      'camcal-state', 'camcal-result', 'cal-corners', 'cal-corners-line', 'cal-corners-dots',
       'cal-corners-2', 'cal-corners-line-2', 'cal-corners-dots-2', 'cal-corners-frame', 'cal-corners-frame-2',
     ].forEach((id) => {
       ui[id.replace(/-([a-z0-9])/g, (m, ch) => ch.toUpperCase())] = $(id);
@@ -3549,9 +3667,8 @@
     renderBoardFields();
     renderLensCalibration(null);
     ui.btnCamcalToggle.addEventListener('click', toggleLensCalibration);
-    ui.btnCamcalApply.addEventListener('click', () => lensCalAction('apply'));
+    ui.btnCamcalSolve.addEventListener('click', calibrateLens);
     ui.btnCamcalRemove.addEventListener('click', () => lensCalAction('remove'));
-    ui.btnCamcalClear.addEventListener('click', () => lensCalAction('clear'));
     document.addEventListener('keydown', onSpaceKey);
     document.addEventListener('keyup', onSpaceKey);
     ui.btnLensWide.addEventListener('click', () => post('lens', { lens: 'wide' }));

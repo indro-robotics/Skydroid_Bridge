@@ -185,7 +185,7 @@
           <summary><span class="section-title">Camera calibration</span></summary>
           <div id="calibration-body" class="section-body">
             <div id="camcal-enable-field" class="field-inline">
-              <label id="camcal-enable-label" for="camcal-enable">Calibrate the lens</label>
+              <label id="camcal-enable-label" for="camcal-enable">Calibration</label>
               <input id="camcal-enable" type="checkbox" role="switch" class="toggle">
             </div>
             <div id="camcal-board" class="row camcal-board">
@@ -208,9 +208,15 @@
             <div id="camcal-row" class="row">
               <button id="btn-camcal-toggle" type="button" aria-pressed="false">Start calibration</button>
               <span id="camcal-count" class="readout" aria-live="polite"></span>
-              <button id="btn-camcal-clear" type="button">Clear frames</button>
-              <button id="btn-camcal-apply" type="button" class="primary">Apply calibration</button>
+              <button id="btn-camcal-solve" type="button" class="primary">Calibrate</button>
               <button id="btn-camcal-remove" type="button" class="danger">Remove calibration</button>
+            </div>
+            <div id="camcal-hint" class="camcal-hint absent" role="note" hidden>Space captures a frame</div>
+            <div id="camcal-coverage" class="row camcal-coverage absent" hidden>
+              <label class="inline" title="Board positions from left to right">X <meter id="camcal-cover-x" min="0" max="1" low="0.999" high="1" optimum="1" value="0"></meter></label>
+              <label class="inline" title="Board positions from top to bottom">Y <meter id="camcal-cover-y" min="0" max="1" low="0.999" high="1" optimum="1" value="0"></meter></label>
+              <label class="inline" title="Board sizes from far to near">Size <meter id="camcal-cover-size" min="0" max="1" low="0.999" high="1" optimum="1" value="0"></meter></label>
+              <label class="inline" title="Board tilts">Skew <meter id="camcal-cover-skew" min="0" max="1" low="0.999" high="1" optimum="1" value="0"></meter></label>
             </div>
             <div id="camcal-state" class="readout" role="status" aria-live="polite"></div>
             <div id="camcal-result" class="readout" role="status"></div>

@@ -2066,20 +2066,23 @@ def _close(frames) -> None:
 
 
 class _CalSession:
-    """Board detection on the latest decoded frame of one stream while the camera calibration mode is on.
+    """Board detection on the latest decoded frame of one stream while the camera calibration mode or its board
+    preview is on.
 
     The thread holds the frame iterator: it reopens a lost decoder, detects at the bounded rate, keeps the last
     detection for a capture, renews the zoom lock, and ends itself once no page has read the corners for
-    CAL_POLL_IDLE_S. It writes no state after stop is set.
+    CAL_POLL_IDLE_S. It writes no state after stop is set. A preview detects alone: it holds no zoom lock, keeps no
+    frame and takes another board while it runs.
     """
 
-    def __init__(self, api, camera: str, stream: str, h, board: tuple, zoom: bool):
+    def __init__(self, api, camera: str, stream: str, h, board: tuple, zoom: bool, preview: bool = False):
         self.api = api
         self.camera, self.stream, self.h = camera, stream, h
         self.key = (camera, stream)
         self.board = board
         self.detector = cal.Captures(*board)
-        self.zoom = zoom
+        self.preview = preview
+        self.zoom = zoom and not preview
         self.lock = threading.Lock()
         self.changed = threading.Condition(self.lock)
         self.stop = threading.Event()
@@ -2117,6 +2120,16 @@ class _CalSession:
     def running(self) -> bool:
         """True from the start until a stop; a stopped session stays registered until its thread or its start ends."""
         return self.phase in ('starting', 'capturing') and not self.stop.is_set()
+
+    def set_board(self, board: tuple) -> None:
+        """Gives a preview another board; the detections of the old one leave at once."""
+        with self.lock:
+            self.board = board
+            self.detector = cal.Captures(*board)
+            self.detection = None
+            self.held.clear()
+            self.seq += 1
+            self.changed.notify_all()
 
     def close_frames(self) -> None:
         with self.lock:
@@ -2240,6 +2253,7 @@ class _CalSession:
     def _detect(self, frame, frame_t: float) -> None:
         t0 = time.monotonic()
         self._detected_t = frame_t
+        detector = self.detector
         try:
             gray, scale = cal.decode_gray(frame, cal.DETECT_WIDTH_MAX, self.width)
         except Exception as e:
@@ -2247,7 +2261,7 @@ class _CalSession:
             self._next_detect = t0 + 1.0 / CAL_DETECT_HZ
             return
         try:
-            pts = self.detector.detect(gray)
+            pts = detector.detect(gray)
         except Exception as e:
             self.message = f'detection failed: {first_line(f"{self.camera}/{self.stream}  calibration", e)}'
             pts = None
@@ -2263,7 +2277,8 @@ class _CalSession:
         points = [[round(float(x), 4), round(float(y), 4)] for x, y in ((pts + 0.5) / [w, h]).tolist()] if found \
             else []
         with self.lock:
-            if self.stop.is_set():
+            # A search that a board change overtook gives no detection.
+            if self.stop.is_set() or self.detector is not detector:
                 return
             self.seq += 1
             self.width = full[0]
@@ -3573,31 +3588,41 @@ class WebApi:
             log.warning(f'{s.camera}/{s.stream}  zoom lock not renewed: {e}')
 
     def _session_ended(self, s: _CalSession) -> None:
-        """Called by the session thread last: drops the session, frees the zoom and keeps the frames."""
+        """Called by the session thread last: drops the session; a run that ended itself frees the zoom and drops
+        its frames."""
         with self._cal_lock:
             mine = self._cal_sessions.get(s.key) is s
             if mine:
                 del self._cal_sessions[s.key]
-        if mine:
+        if mine and s.preview:
+            if s.ended in ('idle', 'error'):
+                log.info(f'{s.camera}/{s.stream}  calibration preview ended, {s.ended}'
+                         + (f': {s.message}' if s.message else ''))
+        elif mine:
             self._zoom_unlock(s.h)
             if s.ended in ('idle', 'error'):
-                self._cal_phase[s.key] = {'phase': 'off', 'result': None,
-                                          'message': 'calibration ended, no page read the corners'
-                                          if s.ended == 'idle' else s.message}
+                with self._cal_lock:
+                    self._cal_captures.pop(s.key, None)
+                    self._cal_phase[s.key] = {'phase': 'off', 'result': None,
+                                              'message': 'calibration ended, no page read the corners'
+                                              if s.ended == 'idle' else s.message}
                 log.info(f'{s.camera}/{s.stream}  calibration ended, {s.ended}'
                          + (f': {s.message}' if s.message else ''))
 
     def calibration_mode(self, camera: str, stream: str, body) -> tuple:
         """Starts or stops the camera calibration mode: board detection on the stream for the page overlay, with
-        the zoom locked at step 0; off solves the captured frames in the background."""
+        the zoom locked at step 0, from no frame; off ends it and drops its frames. With preview true, on starts the
+        board detection alone or gives a running preview the board sent, and off ends a preview: the zoom stays free
+        and no frame is kept. A start of the mode takes the place of a preview."""
         h, error = self._calibration_live(camera, stream)
         if error:
             return error
         subject = calibration_subject(camera, stream)
         body = body if isinstance(body, dict) else {}
         on = body.get('on')
+        preview = body.get('preview') is True
         if on is False:
-            return self._calibration_mode_off(h, camera, stream)
+            return self._calibration_mode_off(h, camera, stream, preview)
         if on is not True:
             return 400, {'ok': False, 'message': f'{subject}  on is not true or false. Send on: true to start.'}
         board, why = cal.board_from(body)
@@ -3605,6 +3630,7 @@ class WebApi:
             return 400, {'ok': False, 'message': f'{subject}  {why}.'}
         profile = effective_profile(h)
         key = (camera, stream)
+        replaced = None
         with self._cal_lock:
             phase = self._cal_phase.get(key)
             if phase is not None and phase['phase'] == 'solving':
@@ -3613,20 +3639,29 @@ class WebApi:
             if s is not None:
                 if s.phase == 'starting':
                     return 409, {'ok': False, 'message': f'{subject}  refused - calibration starting. Wait.'}
-                if not cal.same_board(s.board, board):
+                if s.preview and preview:
+                    if s.board != board:
+                        s.set_board(board)
+                elif s.preview:
+                    replaced, s = s, None
+                    replaced.ended = 'replaced'
+                    replaced.stop.set()
+                    del self._cal_sessions[key]
+                elif not preview and not cal.same_board(s.board, board):
                     return 409, {'ok': False, 'message': f'{subject}  refused - calibration running with another '
                                                          'board. Stop calibration first.'}
             running = s
             if running is None:
-                caps = self._cal_captures.get(key)
-                if caps is None or not cal.same_board(caps.board, board):
-                    caps = self._cal_captures[key] = cal.Captures(*board)
-                self._cal_phase.pop(key, None)
-                s = _CalSession(self, camera, stream, h, board, zoom_kind(profile) != 'none')
+                if not preview:
+                    self._cal_captures[key] = cal.Captures(*board)
+                    self._cal_phase.pop(key, None)
+                s = _CalSession(self, camera, stream, h, board, zoom_kind(profile) != 'none', preview)
                 self._cal_sessions[key] = s
+        if replaced is not None:
+            replaced.close_frames()
         if running is not None:
             return 200, self._mode_reply(running)
-        refusal = self._zoom_lock_for(h, profile, subject)
+        refusal = None if preview else self._zoom_lock_for(h, profile, subject)
         if refusal:
             self._drop_session(s)
             return refusal
@@ -3634,13 +3669,16 @@ class WebApi:
             frames = self.context.frames(camera, stream)
         except Exception as e:
             self._drop_session(s)
-            self._zoom_unlock(h)
+            if not preview:
+                self._zoom_unlock(h)
             return 503, {'ok': False, 'message': f'{subject}  no frame: {e}'}
         if frames is None:
             self._drop_session(s)
-            self._zoom_unlock(h)
+            if not preview:
+                self._zoom_unlock(h)
             return 503, {'ok': False, 'message': f'{subject}  no decoded video of stream {stream}. '
-                                                 'Open the stream preview, then start calibration.'}
+                                                 'Open the stream preview' + ('.' if preview else
+                                                                              ', then start calibration.')}
         with self._cal_lock:
             cancelled = self._cal_sessions.get(key) is not s or s.stop.is_set()
             if not cancelled:
@@ -3648,9 +3686,11 @@ class WebApi:
         if cancelled:
             _close(frames)
             self._drop_session(s)
-            self._zoom_unlock(h)
-            return 200, {'ok': True, 'mode': False, 'phase': 'off', 'frames': self._frame_count(key)}
-        log.info(f'{camera}/{stream}  calibration on, {cal.board_text(board)}')
+            if not preview:
+                self._zoom_unlock(h)
+            return 200, {'ok': True, 'mode': False, 'preview': False, 'phase': 'off',
+                         'frames': self._frame_count(key)}
+        log.info(f'{camera}/{stream}  calibration {"preview " if preview else ""}on, {cal.board_text(board)}')
         return 200, self._mode_reply(s)
 
     def _drop_session(self, s: _CalSession) -> None:
@@ -3663,48 +3703,41 @@ class WebApi:
             return self._frame_count_locked(key)
 
     def _mode_reply(self, s: _CalSession) -> dict:
-        return jsonable({'ok': True, 'mode': True, 'phase': s.phase, 'board': cal.board_dict(s.board),
-                         'frames': self._frame_count(s.key), 'frames_min': cal.FRAMES_MIN,
-                         'frames_max': cal.FRAMES_MAX})
+        reply = {'ok': True, 'mode': not s.preview, 'preview': s.preview, 'board': cal.board_dict(s.board),
+                 'frames': self._frame_count(s.key), 'frames_min': cal.FRAMES_MIN, 'frames_max': cal.FRAMES_MAX}
+        if not s.preview:
+            reply['phase'] = s.phase
+        return jsonable(reply)
 
-    def _calibration_mode_off(self, h, camera: str, stream: str) -> tuple:
+    def _calibration_mode_off(self, h, camera: str, stream: str, preview: bool = False) -> tuple:
+        """Stops the mode of the stream and drops its frames. A preview ends with nothing else changed, and preview
+        true leaves a running mode on."""
         key = (camera, stream)
         with self._cal_lock:
             s = self._cal_sessions.get(key)
-            if s is None:
-                phase = self._cal_phase.get(key)
-                n = self._frame_count_locked(key)
-                return 200, {'ok': True, 'mode': False, 'phase': phase['phase'] if phase else 'off', 'frames': n}
-            starting = s.phase == 'starting'
-            s.ended = 'stopped'
-            s.stop.set()
-            if not starting:
-                del self._cal_sessions[key]
-            caps = self._cal_captures.get(key)
-            n = len(caps.corners) if caps is not None else 0
-            if n >= cal.FRAMES_MIN:
-                self._cal_phase[key] = {'phase': 'solving', 'result': None, 'message': f'solving {n} frames'}
-            elif n:
-                self._cal_phase[key] = {'phase': 'failed', 'result': None,
-                                        'message': f'{cal.frames_text(n)} with the board, {cal.FRAMES_MIN} needed. '
-                                                   'Start calibration and capture more.'}
-            else:
+            run = s is not None and not s.preview
+            starting = s is not None and s.phase == 'starting'
+            if s is not None and not (run and preview):
+                s.ended = 'stopped'
+                s.stop.set()
+                if not starting:
+                    del self._cal_sessions[key]
+            if run and not preview:
+                self._cal_captures.pop(key, None)
                 self._cal_phase.pop(key, None)
+            phase = self._cal_phase.get(key)
+            n = self._frame_count_locked(key)
+        if run and preview:
+            return 200, self._mode_reply(s)
         # A starting session is dropped by the on path once frames() returns: it closes the iterator and frees the zoom.
-        if not starting:
+        if s is not None and not starting:
             s.close_frames()
-            self._zoom_unlock(h)
-        log.info(f'{camera}/{stream}  calibration off, {n} frames')
-        if n >= cal.FRAMES_MIN:
-            t = threading.Thread(target=self._cal_solve, args=(key, caps), name=f'calib-solve-{camera}/{stream}',
-                                 daemon=True)
-            with self._cal_lock:
-                self._cal_threads.add(t)
-            t.start()
-            return 200, {'ok': True, 'mode': False, 'phase': 'solving', 'frames': n}
-        if n:
-            return 200, {'ok': True, 'mode': False, 'phase': 'failed', 'frames': n}
-        return 200, {'ok': True, 'mode': False, 'phase': 'off', 'frames': 0}
+            if run:
+                self._zoom_unlock(h)
+        if s is not None:
+            log.info(f'{camera}/{stream}  calibration {"off" if run else "preview off"}')
+        return 200, {'ok': True, 'mode': False, 'preview': False, 'phase': phase['phase'] if phase else 'off',
+                     'frames': n}
 
     def _frame_count_locked(self, key: tuple) -> int:
         caps = self._cal_captures.get(key)
@@ -3718,32 +3751,73 @@ class WebApi:
                 'fx': k[0], 'fy': k[4], 'cx': k[2], 'cy': k[5], 'distortion_model': info['distortion_model'],
                 'lens_model': cal.lens_model_of(info['distortion_model'])}
 
-    def _cal_solve(self, key: tuple, caps) -> None:
-        """Solves caps outside the lock and publishes the result while caps is still the kept object."""
-        camera, stream = key
-        n = len(caps.corners)
+    def calibration_calibrate(self, camera: str, stream: str, body=None) -> tuple:
+        """Calibrate: solves the frames of the running mode and stores the solved lens, with its board and image
+        orientation, as the active file in place of the one before; the mode ends and its frames go. A failed solve
+        leaves the mode on with its frames."""
+        h, error = self._calibration_live(camera, stream)
+        if error:
+            return error
+        subject = calibration_subject(camera, stream)
+        key = (camera, stream)
+        with self._cal_lock:
+            phase = self._cal_phase.get(key)
+            if phase is not None and phase['phase'] == 'solving':
+                return 409, {'ok': False, 'message': f'{subject}  refused - solving. Wait for the result.'}
+            s = self._running_session(key)
+            caps = self._cal_captures.get(key)
+            n = len(caps.corners) if caps is not None else 0
+            if s is None or s.phase != 'capturing':
+                return 409, {'ok': False, 'frames': n, 'message': f'{subject}  mode off. Start calibration.'}
+            if n < cal.FRAMES_MIN:
+                return 409, {'ok': False, 'frames': n, 'message': f'{subject}  {cal.frames_text(n)} with the board, '
+                                                                  f'{cal.FRAMES_MIN} needed. Capture more frames.'}
+            self._cal_phase[key] = {'phase': 'solving', 'result': None, 'message': f'solving {n} frames'}
+            self._cal_threads.add(threading.current_thread())
+        failed = None
         try:
             info, rms = caps.solve(f'{camera}_{stream}')
         except cal.SolveFailed as e:
-            outcome = {'phase': 'failed', 'result': None, 'message': f'{e}.'}
+            failed = f'{e}.'
         except Exception as e:
-            why = first_line(f'{camera}/{stream}  calibration', e)
-            outcome = {'phase': 'failed', 'result': None,
-                       'message': f'not solved: {why}. Start calibration and capture more.'}
-        else:
-            outcome = {'phase': 'solved', 'result': self._solve_result(info, rms, n),
-                       'message': f'solved from {n} frames, error {rms:.2f} px'}
+            failed = f'not solved: {first_line(subject, e)}. Capture more frames.'
         with self._cal_lock:
             self._cal_threads.discard(threading.current_thread())
-            if self._cal_captures.get(key) is not caps:
-                return
-            self._cal_phase[key] = outcome
-        log.info(f'{camera}/{stream}  calibration {outcome["message"]}')
+            current = (self._cal_captures.get(key) is caps and self._cal_sessions.get(key) is s
+                       and not s.stop.is_set())
+            if current:
+                self._cal_phase.pop(key, None)
+        if not current:
+            return 409, {'ok': False, 'message': f'{subject}  calibration stopped, nothing stored.'}
+        if failed:
+            log.info(f'{camera}/{stream}  calibration {failed}')
+            return 422, {'ok': False, 'frames': n, 'message': f'{subject}  {failed}'}
+        try:
+            path = self._calibration_path(camera, stream)
+        except OSError as e:
+            return 500, {'ok': False, 'message': f'{subject}  not stored: {e}'}
+        text = cal.info_text(info, caps.orientation, board=cal.board_dict(caps.board), rms=rms)
+        status, reply = self._write_calibration(camera, stream, path, text)
+        if status != 200:
+            return status, reply
+        result = dict(self._solve_result(info, rms, n), path=str(path))
+        with self._cal_lock:
+            if self._cal_sessions.get(key) is s:
+                s.ended = 'stopped'
+                s.stop.set()
+                del self._cal_sessions[key]
+            if self._cal_captures.get(key) is caps:
+                del self._cal_captures[key]
+            self._cal_phase[key] = {'phase': 'saved', 'result': result, 'message': f'saved {path}, error {rms:.2f} px'}
+        s.close_frames()
+        self._zoom_unlock(h)
+        log.info(f'{camera}/{stream}  calibration saved {path}, {cal.frames_text(n)}, error {rms:.2f} px')
+        return 200, jsonable(dict(reply, mode=False, preview=False, phase='saved', frames=0, result=result))
 
     def calibration_corners(self, camera: str, stream: str, after=None) -> tuple:
-        """The last board detection of the running calibration mode, its points normalised to the frame, with the
-        frame it was found in as image unless after is its seq; a read naming the last detection waits up to
-        CAL_WAIT_S for a newer one."""
+        """The last board detection of the running calibration mode or preview, its points normalised to the frame,
+        with the frame it was found in as image unless after is its seq; a read naming the last detection waits up
+        to CAL_WAIT_S for a newer one."""
         _, error = self._calibration_target(camera, stream)
         if error:
             return error
@@ -3759,7 +3833,8 @@ class WebApi:
         if s is None:
             return 409, {'ok': False, 'mode': False, 'message': f'{subject}  mode off. Start calibration.'}
         snap = s.poll(seen, CAL_WAIT_S)
-        return 200, jsonable(dict(snap, ok=True, mode=True, pattern=s.detector.pattern, frames=self._frame_count(key),
+        return 200, jsonable(dict(snap, ok=True, mode=not s.preview, preview=s.preview, pattern=s.detector.pattern,
+                                  frames=self._frame_count(key),
                                   frame_size=list(snap['frame_size']) if snap['frame_size'] else None))
 
     def calibration_capture(self, camera: str, stream: str, body) -> tuple:
@@ -3774,6 +3849,9 @@ class WebApi:
         with self._cal_lock:
             s = self._cal_sessions.get(key)
             phase = self._cal_phase.get(key)
+        # A preview keeps no frame: a capture beside it is the capture of a stream without the mode.
+        if s is not None and s.preview:
+            s = None
         if phase is not None and phase['phase'] == 'solving':
             return 409, {'ok': False, 'message': f'{subject}  refused - solving. Wait for the result.'}
         seq = body.get('seq')
@@ -3863,7 +3941,9 @@ class WebApi:
                                  'message': f'{subject}  {e}.'}
                 except ValueError as e:
                     return 409, {'ok': False, 'message': f'{subject}  {e}.'}
+            coverage = caps.coverage()
         reply = {'ok': found is not None, 'found': found is not None, 'frames': n, 'frames_min': cal.FRAMES_MIN,
+                 'coverage': coverage,
                  'image_size': [size[0], size[1]]}
         if found is None:
             return 422, dict(reply, message=f'{subject}  board not found, {cal.frames_text(n)} kept. '
@@ -3884,7 +3964,7 @@ class WebApi:
             self._cal_captures.pop(key, None)
             self._cal_phase.pop(key, None)
             s = self._cal_sessions.get(key)
-            if s is not None:
+            if s is not None and not s.preview:
                 self._cal_captures[key] = cal.Captures(*s.board)
                 with s.lock:
                     s.captured_seq = 0
@@ -3927,9 +4007,8 @@ class WebApi:
         return 200, jsonable(dict(result, ok=True, message=f'{subject}  solved from {n} frames, error {rms:.2f} px'))
 
     def calibration_commit(self, camera: str, stream: str, body=None) -> tuple:
-        """Apply calibration: stores the held solve with its board and image orientation as the active file and a
-        library copy, and names the file in the camera file. {record_orientation: true} records the current
-        orientation in a stored file that has none."""
+        """Stores the held solve with its board and image orientation as the active file and names the file in the
+        camera file. {record_orientation: true} records the current orientation in a stored file that has none."""
         h, error = self._calibration_live(camera, stream)
         if error:
             return error
@@ -3973,7 +4052,7 @@ class WebApi:
             return 409, {'ok': False, 'path': key, 'message': f'{subject}  nothing solved. Start calibration and '
                                                               'capture frames.'}
         text = cal.info_text(solved[0], orientation, board=cal.board_dict(board), rms=solved[1])
-        reply = self._write_calibration(camera, stream, path, text, library=True)
+        reply = self._write_calibration(camera, stream, path, text)
         if reply[0] == 200:
             with self._cal_lock:
                 if self._cal_captures.get((camera, stream)) is caps:
@@ -3981,9 +4060,9 @@ class WebApi:
                     self._cal_phase.pop((camera, stream), None)
         return reply
 
-    def _write_calibration(self, camera: str, stream: str, path: Path, text: str, library: bool = False) -> tuple:
-        """Writes text as the active calibration of the stream, a library copy when asked, and names it in the
-        camera file; the reply carries the key write's restart_pending and refusal."""
+    def _write_calibration(self, camera: str, stream: str, path: Path, text: str) -> tuple:
+        """Writes text as the active calibration of the stream in place of the one before and names it in the camera
+        file; the reply carries the key write's restart_pending and refusal."""
         key = _calibration_key(camera, stream)
         subject = calibration_subject(camera, stream)
         try:
@@ -3996,11 +4075,6 @@ class WebApi:
         except OSError as e:
             return 500, {'ok': False, 'path': key, 'message': f'{subject}  not stored: {e}'}
         entry = None
-        if library:
-            try:
-                entry = self._library_store(camera, stream, f'{stream}_{time.strftime("%Y%m%d_%H%M%S")}', text).stem
-            except (OSError, ValueError) as e:
-                log.warning(f'{subject}  library copy not written: {e}')
         status, written = self._set_calibration_key(camera, stream, path.name) if self._writes_keys() else (200, {})
         pending = written.get('restart_pending') if isinstance(written.get('restart_pending'), list) else []
         if status != 200:
@@ -4099,22 +4173,23 @@ class WebApi:
         return board
 
     def _lens_calibration_status(self, name: str, h, profile) -> dict:
-        """{stream: {mode, phase, board, frames, frames_min, frames_max, found, result, message, stored, file,
-        solved}} of each calibration stream; the dictionaries are read under the lock, the files after it."""
+        """{stream: {mode, preview, phase, board, frames, frames_min, frames_max, found, coverage, result, message,
+        stored, file, solved}} of each calibration stream; the dictionaries are read under the lock, the files after it."""
         rows = {}
         with self._cal_lock:
             for stream in calibration_streams(profile):
                 key = (name, stream)
                 s, phase, caps = self._running_session(key), self._cal_phase.get(key), self._cal_captures.get(key)
-                rows[stream] = (s, dict(phase) if phase else None, caps.board if caps else None,
-                                len(caps.corners) if caps else 0, caps.solved if caps else None)
+                rows[stream] = (s, self._preview_session(key), dict(phase) if phase else None,
+                                caps.board if caps else None, len(caps.corners) if caps else 0,
+                                caps.solved if caps else None, caps.coverage() if caps else None)
         out = {}
         cfg = getattr(h, 'cfg', None) or {}
-        for stream, (s, phase, caps_board, n, solved) in rows.items():
+        for stream, (s, pv, phase, caps_board, n, solved, coverage) in rows.items():
             file, path = self._lens_file(name, stream, cfg)
             found, message, result = False, '', None
             if s is not None:
-                phase_name = s.phase
+                phase_name = 'solving' if phase is not None and phase['phase'] == 'solving' else s.phase
                 with s.lock:
                     det = s.detection
                 found, message = bool(det and det['found']), s.message
@@ -4122,15 +4197,22 @@ class WebApi:
                 phase_name, message, result = phase['phase'], phase['message'], phase['result']
             else:
                 phase_name = 'off'
+            if pv is not None:
+                with pv.lock:
+                    det = pv.detection
+                found, message = bool(det and det['found']), pv.message or message
             if result is None and solved and phase_name not in ('solving', 'failed'):
                 result = self._solve_result(*solved, n)
                 if phase_name == 'off':
                     phase_name = 'solved'
-            board = cal.board_dict(s.board) if s is not None else (cal.board_dict(caps_board) if caps_board else None)
+            live = s or pv
+            board = cal.board_dict(live.board) if live is not None else (cal.board_dict(caps_board) if caps_board
+                                                                         else None)
             if board is None:
                 board = self._stored_board(path) or dict(cal.DEFAULT_BOARD)
-            out[stream] = {'mode': s is not None, 'phase': phase_name, 'board': board, 'frames': n,
-                           'frames_min': cal.FRAMES_MIN, 'frames_max': cal.FRAMES_MAX, 'found': found,
+            out[stream] = {'mode': s is not None, 'preview': pv is not None, 'phase': phase_name, 'board': board,
+                           'frames': n, 'frames_min': cal.FRAMES_MIN, 'frames_max': cal.FRAMES_MAX, 'found': found,
+                           'coverage': coverage,
                            'result': result, 'message': message, 'stored': file is not None, 'file': file,
                            'solved': {'rms': result['rms_px'], 'lens_model': result['lens_model']} if result else None}
         return out
@@ -4176,7 +4258,12 @@ class WebApi:
     def _running_session(self, key: tuple) -> Optional[_CalSession]:
         """The session of key while its mode runs; called under _cal_lock."""
         s = self._cal_sessions.get(key)
-        return s if s is not None and s.running() else None
+        return s if s is not None and s.running() and not s.preview else None
+
+    def _preview_session(self, key: tuple) -> Optional[_CalSession]:
+        """The session of key while its board preview runs; called under _cal_lock."""
+        s = self._cal_sessions.get(key)
+        return s if s is not None and s.running() and s.preview else None
 
     def _calibration_mode_on(self, camera: str, stream: str) -> bool:
         with self._cal_lock:

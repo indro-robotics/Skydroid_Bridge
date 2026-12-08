@@ -28,10 +28,11 @@ COUNT_UNITS = ('corners', 'squares')
 NATIVE_UNITS = {'chessboard': 'corners', 'circles': 'corners', 'acircles': 'corners', 'charuco': 'squares'}
 # The ROS calibrator keeps a view only when its summed x, y, size and skew differences to each kept view exceed this.
 DISTINCT_MIN = 0.2
+# Span of x, y, size and skew over the kept views at which the ROS calibrator calls each one covered.
+COVERAGE_SPANS = {'x': 0.7, 'y': 0.7, 'size': 0.4, 'skew': 0.5}
 TOO_CLOSE = 'frame not kept, too close to a kept view. Move or tilt the board'
 SOLVE_FAILED = 'solve failed. Add frames with the board near the image edges'
-SOLVE_REFUSED = ('solve refused - {why}. Start calibration and add frames with the board tilted, near the image edges '
-                 'and corners')
+SOLVE_REFUSED = 'solve refused - {why}. Add frames with the board tilted, near the image edges and corners'
 # A pinhole solve is kept when fx and fy held this factor off, either way, raise its error by FOCAL_RISE_MIN or more.
 FOCAL_OFF = 1.25
 # Rise of the squared reprojection error in noise variances: two standard deviations.
@@ -570,7 +571,8 @@ class Captures:
         import cv2
         cols, rows = self.cols, self.rows
         if self.pattern == 'chessboard':
-            flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK
+            # No CALIB_CB_FAST_CHECK: it rejects a far board, squares of about 12 px.
+            flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE
             found, corners = cv2.findChessboardCorners(gray, (cols, rows), flags=flags)
             if not found:
                 return None
@@ -659,6 +661,16 @@ class Captures:
         x = min(1.0, max(0.0, (float(pts[:, 0].mean()) - border / 2.0) / max(1.0, w - border)))
         y = min(1.0, max(0.0, (float(pts[:, 1].mean()) - border / 2.0) / max(1.0, h - border)))
         return x, y, math.sqrt(area / (w * h)), min(1.0, 2.0 * abs(math.pi / 2.0 - angle))
+
+    def coverage(self) -> dict:
+        """{x, y, size, skew}, each 0 to 1: the span of the kept views over COVERAGE_SPANS, as the ROS calibrator
+        fills its bars; size and skew span from 0."""
+        out = {}
+        for i, (name, span) in enumerate(COVERAGE_SPANS.items()):
+            values = [v[i] for v in self.views]
+            low = 0.0 if name in ('size', 'skew') else min(values, default=0.0)
+            out[name] = round(min(1.0, (max(values, default=0.0) - low) / span), 3)
+        return out
 
     def add_points(self, points, objects, size: tuple, orientation: Orientation) -> int:
         """Keeps found image points with their board points for a frame of size; the count kept. ValueError for a

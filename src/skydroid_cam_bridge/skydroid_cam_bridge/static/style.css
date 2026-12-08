@@ -552,6 +552,8 @@ body.dropping main { outline: 3px dashed var(--accent); outline-offset: -6px; }
 #camcal-enable-field, #camcal-unit-field { gap: 8px; }
 #camcal-lens-field > span:first-child, #camcal-unit-field > span { font-size: 13px; }
 #camcal-count { font-variant-numeric: tabular-nums; }
+.camcal-coverage meter { width: 7em; vertical-align: middle; }
+.camcal-hint { width: fit-content; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); font-size: 13px; }
 
 .readout.ok { color: var(--ok); }
 .hint-line { font-size: 12px; overflow-wrap: anywhere; }
