@@ -78,7 +78,7 @@ std::string relay_launch(const RelayMount & m)
 {
   const std::string codec = codec_name(m.codec);
   std::ostringstream s;
-  s << "( udpsrc address=" << kRelayFeedAddress << " port=" << m.port
+  s << "( udpsrc address=" << kRelayFeedAddress << " port=" << m.port << " buffer-size=" << kUdpBufferSize
     << " caps=\"application/x-rtp,media=video,clock-rate=90000,encoding-name="
     << (m.codec == Codec::H264 ? "H264" : "H265") << ",payload=96\""
     << " ! rtp" << codec << "depay ! " << codec << "parse config-interval=-1"

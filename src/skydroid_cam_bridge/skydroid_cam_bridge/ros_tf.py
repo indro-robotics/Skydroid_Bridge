@@ -35,7 +35,7 @@ def calibration_path(name, stream, folder=None):
     return Path(folder if folder is not None else calibrations_dir()) / f'{name}_{stream}.yaml'
 
 
-# tf.frames switches: the child frame in the parent frame, each stream's optical frame and the rangefinder frame.
+# tf.frames switches: the camera frame in the mount frame, each stream's optical frame and the rangefinder frame.
 FRAME_SWITCHES = ('child', 'optical', 'rangefinder')
 
 
@@ -85,7 +85,7 @@ class RosTf:
     """TF output and lookups for one camera; a frame switch that is off sends nothing of that frame."""
 
     def __init__(self, node, name, profile, base_frame='base_link', parent_frame='', child_frame='',
-                 world_frame='odom', max_age_s=0.3, frames=None, mount='hoisted', listen=True,
+                 world_frame='map', max_age_s=0.3, frames=None, mount='hoisted', listen=True,
                  optical_frames=None, rangefinder_frame=''):
         self.node = node
         self.name = name
@@ -174,7 +174,7 @@ class RosTf:
         return True
 
     def optical_quat(self, stream):
-        """Rotation child frame to the stream's optical frame."""
+        """Rotation camera frame to the stream's optical frame."""
         turn = self.optical_turns.get(stream)
         if turn is None:
             return OPTICAL_QUAT
@@ -191,7 +191,7 @@ class RosTf:
         return t
 
     def static_transforms(self):
-        """The optical frames and the rangefinder frame in the child frame, each while its switch is on."""
+        """The optical frames and the rangefinder frame in the camera frame, each while its switch is on."""
         out = []
         if self.frames['optical']:
             out += [self._tf(self.child_frame, self.optical_frame(stream), (0.0, 0.0, 0.0), self.optical_quat(stream))
@@ -206,7 +206,7 @@ class RosTf:
             self._static.sendTransform(out)
 
     def publish_gimbal(self, q_body, stamp=None):
-        """Sends the child frame in the parent frame for a body FLU camera orientation; None while its switch is off."""
+        """Sends the camera frame in the mount frame for a body FLU camera orientation; None while its switch is off."""
         if not self.frames['child']:
             return None
         t = self._tf(self.parent_frame, self.child_frame, (0.0, 0.0, 0.0), q_body, stamp)

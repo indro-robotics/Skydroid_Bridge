@@ -141,8 +141,22 @@ def core_lines(u: dict, snap: Optional[dict]) -> list:
     return lines
 
 
+def router_missing() -> bool:
+    """True where no mavlink-routerd program, mavlink-router.service unit file or mavlink-routerd process is found."""
+    from .mavlink_router import installed
+    return not installed()
+
+
+def router_refusal(subject: str, action: str = '') -> str:
+    from .mavlink_router import INSTALL_FIX, NOT_INSTALLED
+    return f'{subject}  {action + " " if action else ""}refused - {NOT_INSTALLED}. {INSTALL_FIX}'
+
+
 def adapter_lines(name: str, u: dict, extra: str = '') -> list:
     if not u['installed']:
+        # The installer skips the MAVLink adapter on a host without mavlink-router.
+        if name == 'mavlink' and router_missing():
+            return [f'{name}  not installed, no MAVLink router', 'FIX: install mavlink-router, then ./install.sh']
         return [f'{name}  not installed', 'FIX: ./install.sh']
     on = 'on' if u['enabled'] else 'off'
     plan = services.start_plan(name) if u['state'] == 'starting' else None
@@ -239,6 +253,9 @@ def cmd_adapter(args, core: Core, out, err) -> int:
             return EXIT_REFUSED
         print('\n'.join(services.env_lines(*keys)), file=out)
         return EXIT_OK
+    if name == 'mavlink' and action in ('on', 'restart') and router_missing():
+        print(router_refusal(name, action), file=err)
+        return EXIT_REFUSED
     if action in ('off', 'restart') and core.armed() is True:
         print(str(services.armed_refusal(name, action)), file=err)
         return EXIT_REFUSED
@@ -301,8 +318,10 @@ def camera_files(root: Path) -> list:
 def cmd_router_endpoints(args, core: Core, out, err) -> int:
     from .config_store import switch_on
     from .headless import cfg_get
-    from .mavlink_bridge import DEFAULT_PORT
-    from .mavlink_router import block_name, render_block
+    from .mavlink_router import DEFAULT_PORT, block_name, render_block
+    if router_missing():
+        print(router_refusal('router-endpoints'), file=err)
+        return EXIT_REFUSED
     root = Path(args.config_dir) if args.config_dir else config_dir()
     try:
         files = camera_files(root)

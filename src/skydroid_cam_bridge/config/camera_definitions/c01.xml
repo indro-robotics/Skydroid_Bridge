@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mavlinkcamera>
-    <definition version="20775">
+    <definition version="6923">
         <model>C01</model>
         <vendor>Skydroid</vendor>
     </definition>
@@ -11,20 +11,6 @@
                 <option name="Photo" value="0"/>
                 <option name="Video" value="1"/>
                 <option name="Survey" value="2"/>
-            </options>
-        </parameter>
-        <parameter name="CAM_VID_FLIPH" type="uint8" default="0">
-            <description>Visible stream horizontal flip</description>
-            <options>
-                <option name="Off" value="0"/>
-                <option name="On" value="1"/>
-            </options>
-        </parameter>
-        <parameter name="CAM_VID_FLIPV" type="uint8" default="0">
-            <description>Visible stream vertical flip</description>
-            <options>
-                <option name="Off" value="0"/>
-                <option name="On" value="1"/>
             </options>
         </parameter>
         <parameter name="CAM_VID_KBPS" type="uint16" default="2048">

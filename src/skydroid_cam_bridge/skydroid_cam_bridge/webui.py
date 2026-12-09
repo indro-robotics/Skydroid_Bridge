@@ -1,4 +1,4 @@
-"""Console script skydroid_webui serves the web page of the bridge in its own process, over the control socket."""
+"""Console script skydroid_webui serves the web UI of the bridge in its own process, over the control socket."""
 
 from __future__ import annotations
 
@@ -270,17 +270,21 @@ def decoder_command(spec: PreviewSpec, fps: float, quality: int, hardware: bool,
            f'tcp-timeout={RTSP_TCP_TIMEOUT_US}']
     if spec.transport in ('tcp', 'udp'):
         src.append(f'protocols={spec.transport}')
-    rate = ['videorate', 'drop-only=true', f'max-rate={max(1, math.ceil(fps))}']
+    # A fixed output rate without repeats: drop-only aborts on a stream that carries no frame rate.
+    cap = max(1, math.ceil(fps))
+    rate = f'framerate={cap}/1'
+    videorate = ['videorate', f'max-duplication-time={1_000_000_000 // cap}']
     quality = min(int(quality), PREVIEW_RUNGS[rung][1])
     width, height = rung_size(spec, rung)
     size = f',width={width},height={height}' if width else ''
     if hardware:
-        # parsebin passes the decoder the stream's frame rate; without it videorate passes every frame.
         decode = ['parsebin', '!', 'nvv4l2decoder', '!', 'nvvidconv', '!',
-                  f'video/x-raw(memory:NVMM),format=I420{size}', '!', *rate, '!', 'nvjpegenc', f'quality={quality}']
+                  f'video/x-raw(memory:NVMM),format=I420{size}', '!', *videorate, '!',
+                  f'video/x-raw(memory:NVMM),{rate}', '!', 'nvjpegenc', f'quality={quality}']
     else:
         scale = ['!', 'videoscale', '!', f'video/x-raw{size}'] if width else []
-        decode = ['decodebin', '!', 'videoconvert', '!', *rate, *scale, '!', 'jpegenc', f'quality={quality}']
+        decode = ['decodebin', '!', 'videoconvert', '!', *videorate, '!', f'video/x-raw,{rate}', *scale,
+                  '!', 'jpegenc', f'quality={quality}']
     return [GST_LAUNCH, '-q', *src, '!', *decode, '!', 'multipartmux', f'boundary={DECODER_BOUNDARY}',
             '!', 'fdsink', 'fd=1']
 
@@ -1227,7 +1231,7 @@ def default_idle_s(env=None) -> float:
 
 
 def parse_args(argv=None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog='skydroid_webui', description='Web page of skydroid_bridge on demand.')
+    p = argparse.ArgumentParser(prog='skydroid_webui', description='Web UI of skydroid_bridge on demand.')
     p.add_argument('--port', type=int, default=DEFAULT_PORT, help='HTTP port')
     p.add_argument('--bind', default=DEFAULT_BIND, help='HTTP bind address')
     p.add_argument('--tls-port', type=int, default=DEFAULT_TLS_PORT, help='HTTPS port')
@@ -1376,7 +1380,7 @@ def main(argv=None) -> int:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    # Restart the web page: this process ends, and the socket starts a new one on the next request.
+    # Restart the web UI: this process ends, and the socket starts a new one on the next request.
     server.restart = stop.set
     port = getattr(server, 'port', args.port)
     tls_port = getattr(server, 'tls_port', None)

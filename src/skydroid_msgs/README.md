@@ -4,7 +4,7 @@ This package contains the messages, services and actions of the Skydroid camera 
 
 Each file under `msg/`, `srv/` and `action/` gives the unit and frame of every field; a header `frame_id` names a TF frame of the camera, the gimbal parent frame or the TF world frame.
 
-The install makes the package available in every ROS shell on the host. A ROS program on another machine builds this package from the same revision of the repository and sources its install.
+The install adds this package to every login shell on the host, root excepted. On another machine, build this package from the same revision of the repository and source its install.
 
 ```
 colcon build --packages-select skydroid_msgs

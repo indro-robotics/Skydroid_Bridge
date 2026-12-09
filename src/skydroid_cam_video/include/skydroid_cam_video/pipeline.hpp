@@ -35,7 +35,7 @@ struct Recording
   // splitmuxsink pattern with one %d, the segment index.
   std::string location;
   int start_index{0};
-  int segment_s{60};
+  int segment_s{0};
   RecordFormat format{RecordFormat::Mp4};
 };
 
@@ -60,6 +60,8 @@ constexpr const char * kParser = "parse";
 constexpr const char * kDecoder = "decode";
 constexpr const char * kRecordSink = "record";
 constexpr const char * kRecordParser = "record_parse";
+// Key frame bursts overflow the stock 212992-byte receive buffer; the kernel caps this request at net.core.rmem_max.
+constexpr int kUdpBufferSize = 26214400;
 
 // Each parser throws std::invalid_argument with a log-ready message naming the parameter.
 Codec parse_codec(const std::string & value);
@@ -137,8 +139,8 @@ struct SegmentBytes
 // Segments <base>_<n>.<ext> with n from first upward, across gaps.
 SegmentBytes segment_bytes(const std::string & dir, const std::string & base, RecordFormat format,
   int first);
-// True once a segment past reached_index opened; reached_index is the segment open at the crossing, -1 within the cap.
-bool record_cap_stop(uint64_t used_bytes, int64_t max_mb, const SegmentBytes & own, int first,
+// True once a segment past reached_index, the one open at the crossing, opened; at the crossing with segment_s 0.
+bool record_cap_stop(uint64_t used_bytes, int64_t max_mb, const SegmentBytes & own, int first, int segment_s,
   int & reached_index);
 
 // Empty, or an absolute folder without trailing slashes; throws std::invalid_argument naming snapshot_dir.

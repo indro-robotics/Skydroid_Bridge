@@ -27,7 +27,8 @@ Runs <command> in tmux session skydroid-<name> and attaches to it.
   --close         closes a finished session; refused while it runs
 
 Exit: the command's code once it finished while attached, 10 while it still runs,
-1 refused or failed, 2 usage error.
+1 refused or failed, 2 usage error. After a nonzero code it prints the lines the command
+wrote to \${SKYDROID_SESSION_OUTCOME}, else that code.
 EOF
 }
 
@@ -71,6 +72,7 @@ SESSION="skydroid-${NAME}"
 RUNNER="${STATE_DIR}/${NAME}.sh"
 RESULT="${STATE_DIR}/${NAME}.result"
 ANNOUNCED="${STATE_DIR}/${NAME}.announced"
+OUTCOME="${STATE_DIR}/${NAME}.outcome"
 LABEL="${LABEL:-skydroid ${NAME}}"
 SPAWN_ERR=""
 
@@ -113,15 +115,25 @@ attach_session() {
     return 1
 }
 
+# The pane's lines end with the session; a failed command's outcome lines print on the caller's terminal.
+show_outcome() {
+    [ "$1" != 0 ] || return 0
+    if [ -s "${OUTCOME}" ]; then
+        cat -- "${OUTCOME}"
+    else
+        echo "${LABEL}  exit $1"
+    fi
+}
+
 finish() {
     local rc
     [ "${DRY}" = 1 ] && exit 0
-    if rc="$(result_code)"; then exit "${rc}"; fi
+    if rc="$(result_code)"; then show_outcome "${rc}"; exit "${rc}"; fi
     if has_session; then
         echo "${LABEL}  still running. Attach: tmux attach -t ${SESSION}"
         exit 10
     fi
-    if rc="$(result_code)"; then exit "${rc}"; fi
+    if rc="$(result_code)"; then show_outcome "${rc}"; exit "${rc}"; fi
     echo "${LABEL}  tmux session ${SESSION} closed before the command finished"
     exit 1
 }
@@ -180,16 +192,18 @@ runner_text() {
     [ -z "${LANG:-}" ] || printf 'export LANG=%s\n' "$(q "${LANG}")"
     for name in $(compgen -e); do
         case "${name}" in
-            SKYDROID_IN_SESSION|SKYDROID_STATE_DIR) ;;
+            SKYDROID_IN_SESSION|SKYDROID_STATE_DIR|SKYDROID_SESSION_OUTCOME) ;;
             # A secret never lands in a state file.
             *TOKEN*|*PASS*|*SECRET*|*KEY*|*CRED*|*AUTH*) ;;
             SKYDROID_*) printf 'export %s=%s\n' "${name}" "$(q "${!name}")" ;;
         esac
     done
+    # install.sh refuses SKYDROID_STATE_DIR without SKYDROID_ROOT: only a caller's own setting is carried.
+    [ -z "${SKYDROID_STATE_DIR:-}" ] || printf 'export SKYDROID_STATE_DIR=%s\n' "$(q "${STATE_DIR}")"
     cat <<EOF
-export SKYDROID_STATE_DIR=$(q "${STATE_DIR}")
 export SKYDROID_IN_SESSION=1
-rm -f $(q "${RESULT}") $(q "${ANNOUNCED}")
+export SKYDROID_SESSION_OUTCOME=$(q "${OUTCOME}")
+rm -f $(q "${RESULT}") $(q "${ANNOUNCED}") $(q "${OUTCOME}")
 if cd $(q "${CD_DIR}"); then
     ${cmd% }
     _skydroid_rc=\$?
@@ -262,7 +276,7 @@ mode_run() {
 
     # A session holding a result is a finished run; the new run replaces it.
     has_session && close_session
-    run rm -f "${RESULT}" "${ANNOUNCED}"
+    run rm -f "${RESULT}" "${ANNOUNCED}" "${OUTCOME}"
     if ! write_runner "$@"; then
         echo "${LABEL}  runner ${RUNNER} not written"
         exit 1

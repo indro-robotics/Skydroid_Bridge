@@ -125,7 +125,6 @@ CALIBRATION_NAME = ('set_camera_info', SERVICE)
 # The switch of each stream name: a video.streams.<stream> key, off for a ros.off entry, '' for none.
 STREAM_SWITCH = {'image_raw': 'raw', 'image_raw/compressed': 'compressed', 'camera_info': 'off', 'packets': 'packets',
                  'alive': 'off', 'video/status': 'off', 'set_camera_info': 'off'}
-PARAM_PREFIX_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 
 
 def parent_frame_of(parent=''):
@@ -371,14 +370,13 @@ def under(name: str, namespace: str) -> bool:
 class Names:
     """The ROS names, parameter prefix and published TF frames of one camera, from its camera file block."""
 
-    def __init__(self, cfg, camera: str, profile=None, param_prefix=None):
+    def __init__(self, cfg, camera: str, profile=None):
         self.camera = str(camera)
         self.profile = profile
         ns = _cfg(cfg, 'ros.namespace')
         default = NAMESPACE_TEMPLATE.replace('<camera>', self.camera)
         self.namespace = str(ns) if isinstance(ns, str) and ns else default
-        prefix = param_prefix or _cfg(cfg, 'ros.param_prefix')
-        self.param_prefix = str(prefix) if isinstance(prefix, str) and PARAM_PREFIX_RE.match(prefix) else self.camera
+        self.param_prefix = self.camera
         self.renames = renames_of(_cfg(cfg, 'ros.names'))
         off = normal_off(_cfg(cfg, 'ros.off'))
         self.off = frozenset(off if isinstance(off, list) else ())
@@ -468,7 +466,7 @@ class Names:
         return out
 
     def published_frames(self) -> dict:
-        """{camera key: frame} of the frames the camera publishes: the child, each stream's optical frame and the
+        """{camera key: frame} of the frames the camera publishes: the camera frame, each stream's optical frame and the
         rangefinder frame on a model with a rangefinder."""
         out = {'tf.child_frame': self.child_frame}
         for s in self.streams:
@@ -547,15 +545,6 @@ def name_refusal(value) -> str:
     """Why value is not a topic, service or action name, '' when it is one."""
     if not isinstance(value, str) or not NAME_RE.match(value):
         return 'is not a ROS name'
-    return ''
-
-
-def param_prefix_refusal(value) -> str:
-    """Why value is not a parameter prefix, '' when it is one or empty."""
-    if value in (None, ''):
-        return ''
-    if not isinstance(value, str) or not PARAM_PREFIX_RE.match(value):
-        return 'is not a parameter prefix'
     return ''
 
 

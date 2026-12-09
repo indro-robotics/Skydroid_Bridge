@@ -27,6 +27,8 @@ BLOCK_PREFIX = 'skydroid_'
 LISTEN_ADDRESS = '127.0.0.1'
 PORT_FIRST = 14580
 PORT_LAST = 14679
+# Listening port of a camera file without mavlink.endpoint.port.
+DEFAULT_PORT = PORT_FIRST
 # The ports a listening port set on the Node tab or in a camera file may take: below 1024 only root binds.
 LISTEN_PORT_RANGE = (1024, 65535)
 CAMERA_COMPONENT_IDS = (100, 101, 102, 103, 104, 105)
@@ -43,6 +45,9 @@ RESTART_NOTICE = 'Restarts the MAVLink router; the ground station link drops for
 # The Node tab switch of the node key mavlink.router_manage.
 MANAGE_LABEL = 'Manage router file'
 HAND_MANAGED = 'router file managed by hand'
+# Condition and way out of a MAVLink refusal on a host without mavlink-router.
+NOT_INSTALLED = 'MAVLink router not installed'
+INSTALL_FIX = 'Install mavlink-router, then run ./install.sh.'
 # Folder of the config root holding each router file as it was before the bridge first wrote it.
 ORIGINAL_DIR = 'router'
 FILE_MAX = 256 << 10
@@ -52,8 +57,10 @@ PSEUDO_ROOTS = ('/dev', '/proc', '/sys')
 SYSTEM_DIR = '/etc/mavlink-router'
 USER_DIRS = ('.config/mavlink-router', '.local/share/mavlink-router')
 NOT_ROUTER_FILE = 'not a .conf file in a MAVLink router folder'
-# Probed beside PATH, then ~/.local/bin, which the service PATH lacks.
-PROGRAM_DIRS = ('/usr/bin', '/usr/local/bin', '/usr/sbin', '/usr/local/sbin')
+# Probed beside PATH, then ~/.local/bin; the ARK-OS folder and ~/.local/bin are off the service PATH.
+PROGRAM_DIRS = ('/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin', '/usr/lib/ark-os/bin')
+# A router started by its unit is absent from /proc between restarts.
+UNIT_DIRS = ('/etc/systemd/system', '/lib/systemd/system', '/usr/lib/systemd/system')
 _HEADER = re.compile(r'\s*\[\s*([A-Za-z]+)(?:\s+([^\]]*?))?\s*\]\s*$')
 _KEY = re.compile(r'\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$')
 _UNIT = re.compile(r'([A-Za-z0-9@:._\\-]+\.service)$')
@@ -536,7 +543,7 @@ def folders_text(folders: list) -> str:
 
 def program_path(home: Optional[str] = None, which: Optional[Callable[[str], Optional[str]]] = None,
                  is_program: Optional[Callable[[str], bool]] = None) -> Optional[str]:
-    """The mavlink-routerd program on PATH, in a system program folder or in .local/bin of home; None where none is."""
+    """The mavlink-routerd program on PATH, in a folder of PROGRAM_DIRS or in .local/bin of home; None where none is."""
     found = (which or shutil.which)(PROCESS_NAME)
     if found:
         return found
@@ -546,6 +553,17 @@ def program_path(home: Optional[str] = None, which: Optional[Callable[[str], Opt
         if is_program(path):
             return path
     return None
+
+
+def unit_installed(dirs: tuple = UNIT_DIRS) -> bool:
+    """True where a mavlink-router.service unit file is in a system unit folder."""
+    return any(os.path.exists(os.path.join(d, SYSTEM_UNIT)) for d in dirs)
+
+
+def installed(home: Optional[str] = None, proc_root: str = '/proc') -> bool:
+    """True where a mavlink-routerd program or a mavlink-router.service unit file is found, or a mavlink-routerd of any
+    account runs."""
+    return program_path(home) is not None or unit_installed() or next(_routerd(proc_root), None) is not None
 
 
 def read_text(path: str) -> str:
@@ -589,7 +607,7 @@ def write_atomic(path: str, text: str) -> None:
 
 
 def manage_switch(value) -> bool:
-    """The node key mavlink.router_manage as the core and the web page read it: absent or null is on, a bool is itself,
+    """The node key mavlink.router_manage as the core and the web UI read it: absent or null is on, a bool is itself,
     any other value is off."""
     # Off is the side that writes and restarts nothing: a value the Node tab cannot show never lets the bridge write.
     return True if value is None else value is True
@@ -603,11 +621,12 @@ class MavlinkRouter:
                  run: Callable[[list], str] = run_command, writable: Callable[[str], bool] = None,
                  stage_dir: Optional[str] = None, path: Optional[str] = None, original_dir: Optional[str] = None,
                  program: Callable[[], Optional[str]] = None, home: Optional[str] = None,
-                 others: Callable[[], list] = None):
+                 others: Callable[[], list] = None, unit: Callable[[], bool] = None):
         self._detect = detect
         self._others = others or (other_routers if detect is _DETECT else (lambda: []))
         self._home = home
         self._program = program or (lambda: program_path(home))
+        self._unit = unit or (unit_installed if detect is _DETECT else (lambda: False))
         self._read = read or read_text
         self._write = write
         self._run = run
@@ -681,7 +700,7 @@ class MavlinkRouter:
             blocks = None
         return {
             'running': running,
-            'installed': running or bool(others) or bool(self._program()),
+            'installed': running or bool(others) or bool(self._program()) or self._unit(),
             'manage': self.manage,
             'foreign': [{'pid': o.pid, 'account': o.account} for o in others] if self.manage else [],
             'user': account_name(os.getuid()),

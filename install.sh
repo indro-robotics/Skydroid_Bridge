@@ -15,6 +15,7 @@ BOOT_ID_FILE="${SKYDROID_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 LOG_DIR="${WS}/run_logs/setup"
 LOG_KEEP=10
 ROS_SETUP="${ROOT}/opt/ros/humble/setup.bash"
+ROS_INSTALL_URL="https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html"
 TMUX_RUN="${WS}/scripts/skydroid_tmux_run.sh"
 MANIFEST_LIB="${WS}/scripts/skydroid_manifest.sh"
 RESUME_UNIT="skydroid-setup-resume.service"
@@ -51,11 +52,16 @@ TLS_DAYS=3650
 CLEAN_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 TOOLING=(tmux python3-rosdep python3-colcon-common-extensions python3-pip gstreamer1.0-tools)
 declare -gA FALLBACK=([python3-pymavlink]="pip:pymavlink==2.4.49 pip:fastcrc==0.3.6")
+# rosdep keys of the MAVLink adapter alone.
+MAVLINK_KEYS=(python3-pymavlink)
+MAVLINK_UNIT=skydroid_mavlink.service
 FREE_KB_MIN=$(( 2 * 1024 * 1024 ))
 STEP_SKIPPED=99
 
 read -r -a SYSTEMCTL <<< "${SKYDROID_SYSTEMCTL:-systemctl}"
 read -r -a APT_GET <<< "${SKYDROID_APT:-apt-get}"
+read -r -a APT_CACHE <<< "${SKYDROID_APT_CACHE:-apt-cache}"
+read -r -a APT_MARK <<< "${SKYDROID_APT_MARK:-apt-mark}"
 read -r -a PIP <<< "${SKYDROID_PIP:-python3 -m pip}"
 read -r -a IP_CMD <<< "${SKYDROID_IP:-ip}"
 read -r -a SS_CMD <<< "${SKYDROID_SS:-ss}"
@@ -131,20 +137,52 @@ REC_KIND=""
 REC_ATTEMPT=""
 REC_INTERRUPTED=""
 REC_PID=""
+MAVLINK_SCOPE=""
+LOG_OPENED=0
+EARLY_LINES=()
+LAST_ERR=()
+OUTCOME=()
 APT_NAMES=()
+APT_ACCEPTED=()
+APT_UPGRADES=()
+APT_HELD=""
 PIP_PINS=()
 MSG_LINES=()
 STEP_ORDER=()
 declare -gA STEP_STATE=()
 declare -gA UNIT_READY=()
 declare -gA PLANNED_ON=()
+declare -gA APT_NEEDED_BY=()
 
 ok()   { printf '  [OK]    %s\n' "$*"; }
 warn() { printf '  [WARN]  %s\n' "$*"; }
 skip() { printf '  [SKIP]  %s\n' "$*"; }
-err()  { printf '  [ERROR] %s\n' "$*" >&2; }
-fix()  { printf '          FIX: %s\n' "$*"; }
 say()  { printf '%s\n' "$*"; }
+
+# An error line before the attempt log opens is kept for the log; the last error and its FIX lines are a failed run's outcome.
+early() { (( LOG_OPENED )) || EARLY_LINES+=("$1"); }
+
+err() {
+    local l
+    printf -v l '  [ERROR] %s' "$*"
+    printf '%s\n' "${l}" >&2
+    early "${l}"
+    LAST_ERR=("${l}")
+}
+
+fix() {
+    local l
+    printf -v l '          FIX: %s' "$*"
+    printf '%s\n' "${l}"
+    early "${l}"
+    LAST_ERR+=("${l}")
+}
+
+refuse() {
+    say "$*" >&2
+    early "$*"
+    LAST_ERR=("$*")
+}
 
 join_by() {
     local sep="$1" out="" x
@@ -491,6 +529,30 @@ linger_on() {
     manifest_add setting linger enabled
 }
 
+# systemctl --user reaches the manager on its private socket, or on the session bus that dbus-user-session adds.
+user_manager_at() { [[ -S "$1/systemd/private" || -S "$1/bus" ]]; }
+
+# A su, sudo or bare SSH shell carries no XDG_RUNTIME_DIR, so systemctl --user finds no manager; linger runs one from boot.
+# user_bus [wait]: points this run at the user's manager; with wait, waits up to 10 s for it and fails without it.
+user_bus() {
+    local dir n tries=0
+    [[ -z "${ROOT}" && -z "${XDG_RUNTIME_DIR:-}" ]] || return 0
+    dir="/run/user/$(id -u)"
+    [[ "${1:-}" != wait ]] || tries=20
+    for (( n = 0; n < tries; n++ )); do
+        ! user_manager_at "${dir}" || break
+        sleep 0.5
+    done
+    if ! user_manager_at "${dir}"; then
+        [[ "${1:-}" == wait ]] || return 0
+        err "resume  no user service manager at ${dir}"
+        fix "sudo loginctl enable-linger $(id -un), then run ./install.sh again"
+        return 1
+    fi
+    export XDG_RUNTIME_DIR="${dir}"
+    [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || ! -S "${dir}/bus" ]] || export DBUS_SESSION_BUS_ADDRESS="unix:path=${dir}/bus"
+}
+
 resume_unit_on() {
     local content r rc=0
     content="$(render "${WS}/systemd/${RESUME_UNIT}.in" resume)" || return 1
@@ -523,7 +585,7 @@ arm_run() {
         rc=1
     fi
     linger_on || rc=1
-    resume_unit_on || rc=1
+    if user_bus wait; then resume_unit_on || rc=1; else rc=1; fi
     return "${rc}"
 }
 
@@ -559,9 +621,9 @@ lock_refused() {
     local pid=""
     { read -r pid < "${LOCK_FILE}"; } 2> /dev/null
     if [[ "$(session_status)" == running ]]; then
-        say "install  refused - setup lock held by pid ${pid:-unknown}. Wait for that run to end, or attach: tmux attach -t skydroid-setup" >&2
+        refuse "install  refused - setup lock held by pid ${pid:-unknown}. Wait for that run to end, or attach: tmux attach -t skydroid-setup"
     else
-        say "install  refused - setup lock held by pid ${pid:-unknown}. Wait for that run to end." >&2
+        refuse "install  refused - setup lock held by pid ${pid:-unknown}. Wait for that run to end."
     fi
 }
 
@@ -618,6 +680,7 @@ open_log() {
     (( ! new )) || prune_logs
     exec > >(log_sink) 2>&1
     TEE_PID=$!
+    LOG_OPENED=1
 }
 
 restore_terminal() {
@@ -659,19 +722,38 @@ n_restarts() { "${SYSTEMCTL[@]}" show -p NRestarts --value "$1" 2> /dev/null; }
 
 unit_on() { unit_enabled "skydroid_$1.service" || [[ -n "${PLANNED_ON[$1]:-}" ]]; }
 
-# Succeeds when a mavlink-routerd program is in a folder of the service PATH or in ~/.local/bin, or one runs.
+# ARK-OS router folder, off the service PATH.
+ROUTER_DIRS=(/usr/lib/ark-os/bin)
+# A router started by its unit is absent from /proc between restarts.
+ROUTER_UNIT_DIRS=(/etc/systemd/system /lib/systemd/system /usr/lib/systemd/system)
+
+# Succeeds when a mavlink-routerd program is in a folder of the service PATH, ROUTER_DIRS or ~/.local/bin, a mavlink-router.service unit file is installed, or a mavlink-routerd runs.
 router_installed() {
     local d f name
     local -a dirs
     IFS=: read -r -a dirs <<< "${CLEAN_PATH}"
-    for d in "${dirs[@]/#/${ROOT}}" "${HOME_DIR}/.local/bin"; do
+    for d in "${dirs[@]/#/${ROOT}}" "${ROUTER_DIRS[@]/#/${ROOT}}" "${HOME_DIR}/.local/bin"; do
         [[ -f "${d}/mavlink-routerd" && -x "${d}/mavlink-routerd" ]] && return 0
+    done
+    for d in "${ROUTER_UNIT_DIRS[@]/#/${ROOT}}"; do
+        [[ -e "${d}/mavlink-router.service" ]] && return 0
     done
     for f in "${ROOT}"/proc/[0-9]*/comm; do
         [[ -r "${f}" ]] && read -r name 2> /dev/null < "${f}" && [[ "${name}" == mavlink-routerd ]] && return 0
     done
     return 1
 }
+
+# The MAVLink unit and its packages install only with a router present; decided at the first call, which follows the network wait.
+mavlink_in_scope() {
+    if [[ -z "${MAVLINK_SCOPE}" ]]; then
+        if router_installed; then MAVLINK_SCOPE=1; else MAVLINK_SCOPE=0; fi
+    fi
+    (( MAVLINK_SCOPE ))
+}
+
+# An earlier run's MAVLink unit is kept by a run without a router.
+mavlink_unit_present() { [[ -e "${SYSTEM_UNIT_DIR}/${MAVLINK_UNIT}" || -L "${SYSTEM_UNIT_DIR}/${MAVLINK_UNIT}" ]]; }
 
 # armed, disarmed or unknown; only a running core reports the armed flag.
 armed_state() {
@@ -823,64 +905,148 @@ dpkg_audit() {
 }
 
 apt_update() {
+    local start=0 rc=0 key
     (( ! APT_UPDATED )) || return 0
     APT_UPDATED=1
-    logged srun "${APT_GET[@]}" update || warn "apt  apt-get update failed; present package lists used"
+    (( DRY_RUN )) || start="$(stat -c %s -- "${LOG_FILE}" 2> /dev/null)" || start=0
+    logged srun "${APT_GET[@]}" update || rc=1
+    (( ! DRY_RUN )) || return 0
+    # apt keeps the old lists of a source whose signature fails and still exits 0.
+    key="$(tail -c "+$(( start + 1 ))" -- "${LOG_FILE}" 2> /dev/null | awk '/packages\.ros\.org/ && /EXPKEYSIG/ { print "expired"; exit }
+        /packages\.ros\.org/ && /NO_PUBKEY/ { print "missing"; exit }')"
+    if [[ -n "${key}" ]]; then
+        warn "apt  packages.ros.org signing key ${key}; present package lists used"
+        fix "refresh the ROS 2 apt key with the ros2-apt-source package: ${ROS_INSTALL_URL}, then run ./install.sh"
+    elif (( rc )); then
+        warn "apt  apt-get update failed; present package lists used"
+    fi
 }
 
-# Prints "remove", "upgrade" or "error" with a name per installed package a simulated install would change.
+# NVIDIA L4T, ROS and held packages change only by hand.
+apt_protected() {
+    local name="${1%%:*}"
+    case "${name}" in nvidia-*|ros-*) return 0 ;; esac
+    [[ $'\n'"${APT_HELD:-}"$'\n' == *$'\n'"${name}"$'\n'* ]]
+}
+
+# Prints each named package whose installed or candidate version is listed under packages.ros.org or repo.download.nvidia.com.
+apt_vendor() {
+    (( $# )) || return 0
+    LC_ALL=C "${APT_CACHE[@]}" policy "$@" 2> /dev/null | awk '
+        /^[^ ]/ { p = $0; sub(/:.*/, "", p); c = ""; v = 0; next }
+        $1 == "Candidate:" { c = $2; next }
+        /^ \*\*\* / { v = 1; next }
+        /^     [^ ]/ { v = ($1 == c); next }
+        v && /^        [^ ]/ && /packages\.ros\.org|repo\.download\.nvidia\.com/ && !(p in seen) { seen[p]; print p }'
+}
+
+# Prints a kind and a name per installed package a simulated install would change: remove, downgrade, protected or upgrade; then error and apt's message on failure.
 apt_victims() {
-    local out rc
+    local out rc rows vendor kind name old new rel
+    # Release labels of packages.ros.org and repo.download.nvidia.com, as in "ROS jammy:jammy" and "L4T Jetson r36.4:stable".
+    local vendor_re='(^|, )(ROS|L4T)[ :]'
+    local -a names=()
     out="$(LC_ALL=C "${APT_GET[@]}" -s install "$@" 2>&1)"
     rc=$?
-    awk '$1 == "Remv" { print "remove\t" $2 } $1 == "Inst" && $3 ~ /^\[/ { print "upgrade\t" $2 }' <<< "${out}"
+    rows="$(awk '$1 == "Remv" { print "remove\t" $2 }
+        $1 == "Inst" && $3 ~ /^\[/ { o = $3; gsub(/^\[|\]$/, "", o); r = substr($0, index($0, " (") + 2); sub(/ \[[^]]*\]\).*$/, "", r)
+            n = r; sub(/ .*$/, "", n); sub(/^[^ ]* */, "", r); print "upgrade\t" $2 "\t" o "\t" n "\t" r }' <<< "${out}")"
+    mapfile -t names < <(awk -F'\t' '$1 == "upgrade" { print $2 }' <<< "${rows}")
+    vendor=$'\n'"$(apt_vendor "${names[@]}")"$'\n'
+    while IFS=$'\t' read -r kind name old new rel; do
+        [[ -n "${kind}" ]] || continue
+        if [[ "${kind}" == remove ]]; then
+            printf 'remove\t%s\n' "${name}"
+        elif dpkg --compare-versions "${new}" lt "${old}" 2> /dev/null; then
+            printf 'downgrade\t%s\n' "${name}"
+        elif apt_protected "${name}" || [[ "${rel}" =~ ${vendor_re} || "${vendor}" == *$'\n'"${name%%:*}"$'\n'* ]]; then
+            printf 'protected\t%s\n' "${name}"
+        else
+            printf 'upgrade\t%s\n' "${name}"
+        fi
+    done <<< "${rows}"
     if (( rc != 0 )); then
         printf 'error\t%s\n' "$(grep -m 1 '^E: ' <<< "${out}" | cut -c4-)"
     fi
 }
 
-# Prints the requests apt installs without removing or upgrading an installed package, and refuses the others.
+# Sorts apt_victims lines into the caller's rem, down, guard, up and errs arrays.
+apt_kinds() {
+    local kind name
+    rem=()
+    down=()
+    guard=()
+    up=()
+    errs=()
+    while IFS=$'\t' read -r kind name; do
+        case "${kind}" in
+            remove) rem+=("${name}") ;;
+            downgrade) down+=("${name}") ;;
+            protected) guard+=("${name}") ;;
+            upgrade) up+=("${name}") ;;
+            error) errs+=("${name}") ;;
+        esac
+    done <<< "$1"
+}
+
+# Sets APT_ACCEPTED to the requests apt installs without a removal, a downgrade or a protected upgrade, refuses the others, and sets APT_UPGRADES and APT_NEEDED_BY to the upgrades they pull in.
 apt_accepted() {
-    local subject="$1" r kind name
+    local subject="$1" r name all
     shift
-    local -a rem=() up=() errs=() keep=()
-    if [[ -z "$(apt_victims "$@")" ]]; then
-        printf '%s\n' "$@"
+    local -a rem=() down=() guard=() up=() errs=() keep=() bad=()
+    APT_ACCEPTED=()
+    APT_UPGRADES=()
+    APT_NEEDED_BY=()
+    APT_HELD="$("${APT_MARK[@]}" showhold 2> /dev/null | sed 's/:.*//')"
+    all="$(apt_victims "$@")"
+    if [[ -z "${all}" ]]; then
+        APT_ACCEPTED=("$@")
         return 0
     fi
     for r in "$@"; do
-        rem=()
-        up=()
-        errs=()
-        while IFS=$'\t' read -r kind name; do
-            case "${kind}" in
-                remove) rem+=("${name}") ;;
-                upgrade) up+=("${name}") ;;
-                error) errs+=("${name}") ;;
-            esac
-        done < <(apt_victims "${r}")
+        apt_kinds "$(apt_victims "${r}")"
         if (( ${#rem[@]} )); then
-            err "${subject}  ${r} would remove $(join_by ', ' "${rem[@]}"); skipped. Install ${r} by hand to accept the removal."
-        elif (( ${#up[@]} )); then
-            err "${subject}  ${r} would upgrade $(join_by ', ' "${up[@]}"); skipped. Install ${r} by hand to accept the upgrades."
+            err "${subject}  ${r} would remove $(join_by ', ' "${rem[@]}"); skipped"
+            fix "sudo apt-get install ${r}, then run ./install.sh"
+        elif (( ${#guard[@]} )); then
+            err "${subject}  ${r} would upgrade $(join_by ', ' "${guard[@]}"); skipped"
+            fix "sudo apt-get install ${r}, then run ./install.sh"
+        elif (( ${#down[@]} )); then
+            err "${subject}  ${r} would downgrade $(join_by ', ' "${down[@]}"); skipped"
+            fix "sudo apt-get install ${r}, then run ./install.sh"
         elif (( ${#errs[@]} )); then
             err "${subject}  ${r} not installable: ${errs[0]:-apt-get -s failed}"
         else
             keep+=("${r}")
+            for name in "${up[@]}"; do APT_NEEDED_BY[${name}]+="${APT_NEEDED_BY[${name}]:+, }${r}"; done
         fi
     done
-    if (( ${#keep[@]} )) && [[ -n "$(apt_victims "${keep[@]}")" ]]; then
-        err "${subject}  $(join_by ', ' "${keep[@]}") together would remove or upgrade installed packages; skipped. Install them by hand."
+    (( ${#keep[@]} )) || return 0
+    (( ${#keep[@]} == $# )) || all="$(apt_victims "${keep[@]}")"
+    apt_kinds "${all}"
+    bad=("${rem[@]}" "${guard[@]}" "${down[@]}")
+    if (( ${#bad[@]} )); then
+        err "${subject}  $(join_by ', ' "${keep[@]}") together would remove or change $(join_by ', ' "${bad[@]}"); skipped"
+        fix "sudo apt-get install $(join_by ' ' "${keep[@]}"), then run ./install.sh"
         return 0
     fi
-    (( ${#keep[@]} == 0 )) || printf '%s\n' "${keep[@]}"
+    if (( ${#errs[@]} )); then
+        err "${subject}  $(join_by ', ' "${keep[@]}") together not installable: ${errs[0]:-apt-get -s failed}"
+        return 0
+    fi
+    for name in "${up[@]}"; do
+        APT_UPGRADES+=("${name}")
+        [[ -n "${APT_NEEDED_BY[${name}]:-}" ]] || APT_NEEDED_BY[${name}]="$(join_by ', ' "${keep[@]}")"
+    done
+    APT_ACCEPTED=("${keep[@]}")
 }
 
-# apt_ensure <subject> <loud 0|1> <package>...: installs the packages neither installed nor provided, never removing or upgrading; rc 0 when all are present.
+# apt_ensure <subject> <loud 0|1> <package>...: installs the packages neither installed nor provided, never removing one; rc 0 when all are present.
 apt_ensure() {
-    local subject="$1" loud="$2" p state rc=0 present=0 word=added
+    local subject="$1" loud="$2" p state detail rc=0 present=0 word=added
     shift 2
     local -a absent=() accepted=() added=() missing=()
+    local -A before=()
     (( $# )) || return 0
     if ! manifest_apt_present "$@"; then
         err "${subject}  package records not written"
@@ -903,9 +1069,19 @@ apt_ensure() {
     fi
     dpkg_audit || rc=1
     apt_update
-    mapfile -t accepted < <(apt_accepted "${subject}" "${absent[@]}")
+    apt_accepted "${subject}" "${absent[@]}"
+    accepted=("${APT_ACCEPTED[@]}")
     (( ${#accepted[@]} == ${#absent[@]} )) || rc=1
     (( ${#accepted[@]} )) || return 1
+    # Recorded preexisting: uninstall keeps an upgraded package at its new version.
+    while IFS=$'\t' read -r p state detail; do
+        [[ "${state}" == installed ]] || continue
+        before[${p}]="${detail}"
+        if ! manifest_note apt "${p}" preexisting "${detail}" "$(manifest_pkg_class "${p}")" installed upgrade; then
+            err "${subject}  package records not written"
+            return 1
+        fi
+    done < <(manifest_dpkg_state "${APT_UPGRADES[@]}")
     if ! manifest_apt_begin "${accepted[@]}"; then
         err "${subject}  transaction records not written"
         return 1
@@ -942,6 +1118,14 @@ apt_ensure() {
             ok "${subject}  $(join_by ', ' "${added[@]}") ${word}"
         fi
     fi
+    if (( DRY_RUN )); then
+        for p in "${APT_UPGRADES[@]}"; do ok "${subject}  ${p} upgrade planned, needed by ${APT_NEEDED_BY[${p}]}"; done
+    elif (( ${#before[@]} )); then
+        while IFS=$'\t' read -r p state detail; do
+            [[ "${state}" == installed && -n "${before[${p}]:-}" && "${detail}" != "${before[${p}]}" ]] || continue
+            ok "${subject}  ${p} upgraded, needed by ${APT_NEEDED_BY[${p}]}"
+        done < <(manifest_dpkg_state "${APT_UPGRADES[@]}")
+    fi
     return "${rc}"
 }
 
@@ -950,6 +1134,22 @@ add_apt() {
     for n in "$@"; do
         [[ " ${APT_NAMES[*]} " == *" ${n} "* ]] || APT_NAMES+=("${n}")
     done
+}
+
+# Succeeds when an apt source of packages.ros.org is configured, with or without its package lists.
+ros_apt_source() {
+    # shellcheck disable=SC2016
+    LC_ALL=C "${APT_GET[@]}" indextargets --no-release-info --format '$(SITE)' 2> /dev/null | awk '/packages\.ros\.org/ { f = 1 } END { exit !f }'
+}
+
+# Succeeds when the install candidate of python3-rosdep comes from packages.ros.org.
+rosdep_candidate() {
+    LC_ALL=C "${APT_CACHE[@]}" policy python3-rosdep 2> /dev/null | awk '
+        $1 == "Candidate:" { c = $2; next }
+        /^ \*\*\* / { v = $2; next }
+        /^     [^ ]/ { v = $1; next }
+        /^        [^ ]/ && c != "" && c != "(none)" && v == c && /packages\.ros\.org/ { f = 1 }
+        END { exit !f }'
 }
 
 step_preflight() {
@@ -965,12 +1165,17 @@ step_preflight() {
     fi
     if [[ "${os_id}" != ubuntu || "${os_ver}" != 22.04 ]]; then
         err "preflight  ${os_id:-unknown} ${os_ver:-unknown}, expected ubuntu 22.04"
-        fix "run ./install.sh on Ubuntu 22.04"
+        fix "run ./install.sh on JetPack 6 with Ubuntu 22.04"
         return 1
     fi
     if [[ ! -r "${ROS_SETUP}" ]]; then
         err "preflight  ${ROS_SETUP} missing"
-        fix "install ROS 2 Humble"
+        fix "install ros-humble-ros-base from packages.ros.org: ${ROS_INSTALL_URL}, then run ./install.sh"
+        return 1
+    fi
+    if ! ros_apt_source; then
+        err "preflight  packages.ros.org apt source absent"
+        fix "add the ROS 2 apt source from packages.ros.org: ${ROS_INSTALL_URL}, then run ./install.sh"
         return 1
     fi
     py="$(command -v python3)"
@@ -1003,11 +1208,11 @@ step_preflight() {
         return 1
     fi
     if [[ -e "$(manifest_path uninstall)" ]]; then
-        say "install  refused - uninstall interrupted. Run ./uninstall.sh first." >&2
+        refuse "install  refused - uninstall interrupted. Run ./uninstall.sh first."
         return 1
     fi
     if [[ "$(armed_state)" == armed ]]; then
-        say "install  refused - vehicle armed. Disarm, then run ./install.sh." >&2
+        refuse "install  refused - vehicle armed. Disarm, then run ./install.sh."
         return 1
     fi
     web_port_free preflight
@@ -1034,7 +1239,8 @@ resume_begin() {
             say "install  stopped after ${INTERRUPTED} interrupted attempts. Run ./install.sh." >> "${REC_LOG}"
         fi
     fi
-    say "install  stopped after ${INTERRUPTED} interrupted attempts. Run ./install.sh."
+    OUTCOME=("install  stopped after ${INTERRUPTED} interrupted attempts. Run ./install.sh.")
+    say "${OUTCOME[0]}"
     exit 1
 }
 
@@ -1181,7 +1387,16 @@ step_baseline() {
 step_tmux() { apt_ensure tmux 0 tmux; }
 
 step_rosdep() {
-    local cache="${HOME_DIR}/.ros/rosdep"
+    local cache="${HOME_DIR}/.ros/rosdep" state=""
+    IFS=$'\t' read -r _ state _ < <(manifest_dpkg_state python3-rosdep 2> /dev/null)
+    if [[ "${state}" != installed && "${state}" != provided ]] && net_wait; then
+        apt_update
+        if ! rosdep_candidate; then
+            err "rosdep  python3-rosdep no install candidate from packages.ros.org"
+            fix "sudo apt-get update, then run ./install.sh"
+            return 1
+        fi
+    fi
     apt_ensure rosdep 0 python3-rosdep || return 1
     if ! compgen -G "${ROOT}/etc/ros/rosdep/sources.list.d/*.list" > /dev/null; then
         manifest_add setting rosdep_init pending || return 1
@@ -1224,7 +1439,7 @@ step_rosdep() {
 
 step_resolve() {
     local out k line inst="" sec="" item name xml
-    local -a keys=() unresolved=()
+    local -a keys=() unresolved=() kept=()
     local -A got=()
     APT_NAMES=()
     PIP_PINS=()
@@ -1235,6 +1450,12 @@ step_resolve() {
         return 1
     fi
     mapfile -t keys < <(awk 'NF { print $1 }' <<< "${out}" | LC_ALL=C sort -u)
+    if ! mavlink_in_scope; then
+        for k in "${keys[@]}"; do
+            [[ " ${MAVLINK_KEYS[*]} " == *" ${k} "* ]] || kept+=("${k}")
+        done
+        keys=("${kept[@]}")
+    fi
     if (( ${#keys[@]} )); then
         out="$(HOME="${HOME_DIR}" rosdep resolve "${keys[@]}" --rosdistro humble 2> /dev/null)"
     else
@@ -1437,6 +1658,17 @@ write_prefix_files() {
     return "${rc}"
 }
 
+# Succeeds when a stored firmware image is a Git LFS pointer, as in a clone made without git-lfs.
+firmware_pointers() {
+    local f l
+    while IFS= read -r -d '' f; do
+        l=""
+        IFS= read -r l 2> /dev/null < "${f}" || [[ -n "${l}" ]] || continue
+        [[ "${l}" != "version https://git-lfs"* ]] || return 0
+    done < <(find "${WS}/src/skydroid_cam_bridge/firmware" -type f -size -1025c -print0 2> /dev/null)
+    return 1
+}
+
 step_build() {
     local t bad old pkg rc=0 n hash old_hash
     local -a trees=("${WS}/build" "${WS}/install" "${WS}/log") absent=() pkgs=()
@@ -1473,6 +1705,10 @@ step_build() {
     if ! { [[ -d "${WS}/install" ]] || run mkdir -p -- "${WS}/install"; } || ! run touch -- "${WS}/install/.skydroid_build_incomplete"; then
         err "build  ${WS}/install not writable"
         return 1
+    fi
+    if firmware_pointers; then
+        warn "firmware  stored images are Git LFS pointers"
+        fix "install git-lfs, then git -C ${WS} lfs pull"
     fi
     n=0
     for t in "${WS}"/src/*/package.xml; do [[ ! -e "${t}" ]] || n=$(( n + 1 )); done
@@ -1759,6 +1995,7 @@ step_units() {
         return "${STEP_SKIPPED}"
     fi
     for u in "${UNITS[@]}"; do
+        [[ "${u}" != "${MAVLINK_UNIT}" ]] || mavlink_in_scope || continue
         tpl="${WS}/systemd/${u}.in"
         if [[ ! -r "${tpl}" ]]; then
             err "units  ${tpl} missing"
@@ -1857,6 +2094,30 @@ step_network() {
     return "${rc}"
 }
 
+# Prints the rendered drop-in without the MAVLink unit's commands and the router restart; rc 1 when a MAVLink command remains.
+sudoers_without_mavlink() {
+    local line item out=""
+    local -a items kept
+    while IFS= read -r line; do
+        case "${line}" in
+            "Cmnd_Alias SKYDROID_ROUTER = "*) continue ;;
+            "Cmnd_Alias SKYDROID_ADAPTERS = "*)
+                IFS=',' read -r -a items <<< "${line#*= }"
+                kept=()
+                for item in "${items[@]}"; do
+                    [[ "${item}" == *" ${MAVLINK_UNIT}" ]] || kept+=("${item# }")
+                done
+                line="Cmnd_Alias SKYDROID_ADAPTERS = $(join_by ', ' "${kept[@]}")"
+                ;;
+            *" NOPASSWD: "*) line="${line//, SKYDROID_ROUTER/}" ;;
+        esac
+        out+="${line}"$'\n'
+    done <<< "$1"
+    out="${out%$'\n'}"
+    [[ "${out}" != *"${MAVLINK_UNIT}"* && "${out}" != *mavlink-router* && "${out}" != *SKYDROID_ROUTER* ]] || return 1
+    printf '%s' "${out}"
+}
+
 step_permission() {
     local tpl="${WS}/systemd/skydroid_bridge.sudoers.in" content sha rc=0 l
     if [[ ! -r "${tpl}" ]]; then
@@ -1864,6 +2125,10 @@ step_permission() {
         return 1
     fi
     content="$(render "${tpl}" permission)" || return 1
+    if ! mavlink_in_scope && ! mavlink_unit_present && ! content="$(sudoers_without_mavlink "${content}")"; then
+        err "permission  ${tpl} grants a MAVLink command outside SKYDROID_ADAPTERS and SKYDROID_ROUTER"
+        return 1
+    fi
     sha="$(printf '%s\n' "${content}" | sha256sum | cut -c1-16)"
     # The drop-in is readable by root only, so a hash in the manifest tells a re-run it is current.
     if [[ -e "${SUDOERS}" && "$(manifest_meta sudoers_sha 2> /dev/null)" == "${sha}" ]]; then
@@ -2107,11 +2372,34 @@ wait_settled() {
     done
 }
 
-# Fails with the verify lines unless a web port answers 200: web_answers <subject> <url> [curl option...].
+# Fails with the verify lines unless a web port answers 200: web_answers <subject> <url> [certificate].
 web_answers() {
     local subject="$1" url="$2" code
-    shift 2
-    code="$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$@" "${url}" 2> /dev/null)"
+    code="$(python3 -I - "${url}" "${3:-}" 2> /dev/null << 'PY'
+import ssl
+import sys
+import urllib.error
+import urllib.request
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+url, cafile = sys.argv[1], sys.argv[2]
+handlers = [urllib.request.ProxyHandler({}), NoRedirect()]
+if cafile:
+    handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
+try:
+    with urllib.request.build_opener(*handlers).open(url, timeout=20) as resp:
+        print(resp.status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+except Exception:
+    pass
+PY
+)"
     [[ "${code}" != 200 ]] || return 0
     err "verify  ${subject} answered ${code:-nothing}, expected 200"
     fix "skydroidctl status"
@@ -2176,7 +2464,7 @@ step_verify() {
             if [[ -f "${TLS_CERT}" ]]; then
                 listen="$(socket_tls_listen)"
                 port="${listen##*:}"
-                web_answers "https port ${port}" "https://127.0.0.1:${port}/" --cacert "${TLS_CERT}" || rc=1
+                web_answers "https port ${port}" "https://127.0.0.1:${port}/" "${TLS_CERT}" || rc=1
             fi
         fi
     fi
@@ -2242,10 +2530,25 @@ web_line() {
 
 print_summary() {
     local n="$1" s a l
+    local -a failed=()
     say ""
     if (( n )); then say "install  ${n} of ${#STEP_ORDER[@]} steps failed"; else say "install  complete"; fi
-    for s in "${STEP_ORDER[@]}"; do printf '  %-8s %s\n' "${STEP_STATE[${s}]}" "${s}"; done
+    for s in "${STEP_ORDER[@]}"; do
+        printf '  %-8s %s\n' "${STEP_STATE[${s}]}" "${s}"
+        [[ "${STEP_STATE[${s}]}" != failed ]] || failed+=("${s}")
+    done
+    (( n == 0 )) || OUTCOME=("install  ${n} of ${#STEP_ORDER[@]} steps failed: $(join_by ', ' "${failed[@]}")")
     for a in "${ADAPTERS[@]}"; do
+        if [[ "${a}" == mavlink ]] && ! mavlink_in_scope; then
+            if ! mavlink_unit_present; then
+                say "mavlink  not installed, no MAVLink router. Install mavlink-router, then run ./install.sh again."
+            elif unit_on mavlink; then
+                say "mavlink  on"
+            else
+                say "mavlink  off, MAVLink router not installed"
+            fi
+            continue
+        fi
         [[ -n "${UNIT_READY[skydroid_${a}.service]:-}" ]] || continue
         if unit_on "${a}"; then
             say "${a}  on"
@@ -2264,7 +2567,11 @@ print_summary() {
     done
     if (( SERVICES_RAN && ! DRY_RUN )); then web_line; fi
     if (( ! DRY_RUN )) && [[ "${STEP_STATE[msgs]:-}" == run ]]; then say "skydroid_msgs  another account: source ${MSGS_BASE}/setup.bash"; fi
-    (( ! REBOOT_PENDING )) || say "reboot  required by ${REBOOT_LIST}. Run sudo reboot; the setup resumes after it."
+    if (( REBOOT_PENDING )); then
+        l="reboot  required by ${REBOOT_LIST}. Run sudo reboot; the setup resumes after it."
+        say "${l}"
+        OUTCOME+=("${l}")
+    fi
     if (( DRY_RUN )); then
         say "install  dry run, nothing changed"
     else
@@ -2290,12 +2597,48 @@ finish() {
 
 on_signal() {
     trap '' INT HUP TERM
-    say "install  stopped by signal $1" >&2
+    OUTCOME=("install  stopped by signal $1")
+    say "${OUTCOME[0]}" >&2
     (( DRY_RUN )) || disarm_if_mine
     exit 130
 }
 
+# The attempt log of the launcher that started this run, else the log of the attempt a resume continues.
+early_log() {
+    if [[ -n "${SKYDROID_SETUP_LOG:-}" ]] && valid_log "${SKYDROID_SETUP_LOG}"; then
+        printf '%s' "${SKYDROID_SETUP_LOG}"
+    elif (( OPT_RESUME )) && read_record && valid_log "${REC_LOG}"; then
+        printf '%s' "${REC_LOG}"
+    fi
+}
+
+# A failed run in a tmux session writes its reason and log to the file skydroid_tmux_run.sh prints once the session closes.
+leave_outcome() {
+    local code="$1" log="${LOG_FILE}"
+    local -a lines=()
+    (( code != 0 && ! DRY_RUN )) || return 0
+    if (( ! LOG_OPENED )); then
+        log="$(early_log)"
+        if [[ -n "${log}" ]] && (( ${#EARLY_LINES[@]} )) && ! printf '%s\n' "${EARLY_LINES[@]}" >> "${log}" 2> /dev/null; then
+            log=""
+        fi
+    fi
+    [[ -n "${SKYDROID_IN_SESSION:-}" && -n "${SKYDROID_SESSION_OUTCOME:-}" ]] || return 0
+    if (( ${#OUTCOME[@]} )); then
+        lines=("${OUTCOME[@]}")
+    elif (( ! LOG_OPENED && ${#EARLY_LINES[@]} )); then
+        lines=("${EARLY_LINES[@]}")
+    elif (( ${#LAST_ERR[@]} )); then
+        lines=("${LAST_ERR[@]}")
+    else
+        lines=("install  exit ${code}")
+    fi
+    [[ -z "${log}" ]] || lines+=("log  ${log}")
+    printf '%s\n' "${lines[@]}" > "${SKYDROID_SESSION_OUTCOME}" 2> /dev/null
+}
+
 on_exit() {
+    leave_outcome "$?"
     if [[ -n "${REFRESH_PID}" ]]; then kill "${REFRESH_PID}" 2> /dev/null; fi
     if [[ -n "${TEE_PID}" ]]; then
         exec 1>&- 2>&-
@@ -2368,6 +2711,7 @@ main() {
         exit 4
     fi
     check_overrides || exit 4
+    user_bus
     if ! declare -F manifest_add > /dev/null; then
         err "preflight  ${MANIFEST_LIB} missing"
         exit 4

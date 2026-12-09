@@ -10,13 +10,13 @@ TF frames follow REP 103; [TF frames](#tf-frames) lists the frames of each camer
 
 ## Point tracking
 
-The gimbal tracks a 3D point in any TF frame and holds it while the vehicle moves. Publish the point on `gimbal/track` as a `geometry_msgs/PointStamped`: a point in `tf.world_frame` or any other world frame stays on target as the vehicle moves, a point in `tf.base_frame` or another frame fixed to the vehicle turns with it, and a point in the camera's child frame, an optical frame or the rangefinder frame is placed once, at its header stamp. The topic takes reliable delivery with depth 1 from a volatile or transient local publisher; a best-effort publisher is logged as incompatible. A point counts once its publisher has matched the bridge, so a client that publishes a single point first waits until the publisher's subscription count is above 0, as `ros2 topic pub --once` does. A point published before a restart of the bridge or of the camera does not resume its track: the gimbal stays where it is until a new point arrives.
+The gimbal tracks a 3D point in any TF frame and stays on it while the vehicle moves. Publish the point on `gimbal/track` as a `geometry_msgs/PointStamped`: a point in `tf.world_frame` or any other world frame stays on target as the vehicle moves, a point in `tf.base_frame` or another frame fixed to the vehicle turns with it, and a point in the camera frame, an optical frame or the rangefinder frame is placed once, at its header stamp. The topic takes reliable delivery with depth 1 from a volatile or transient local publisher; a best-effort publisher is logged as incompatible. A point counts once its publisher has matched the bridge, so a client that publishes a single point first waits until the publisher's subscription count is above 0, as `ros2 topic pub --once` does. A point published before a restart of the bridge or of the camera does not resume its track: the gimbal stays where it is until a new point arrives.
 
 ```bash
-ros2 topic pub --qos-reliability reliable --qos-durability transient_local /skydroid/<camera>/gimbal/track geometry_msgs/msg/PointStamped "{header: {frame_id: odom}, point: {x: 20.0, y: 5.0, z: 0.0}}"
+ros2 topic pub --qos-reliability reliable --qos-durability transient_local /skydroid/<camera>/gimbal/track geometry_msgs/msg/PointStamped "{header: {frame_id: map}, point: {x: 20.0, y: 5.0, z: 0.0}}"
 ```
 
-The gimbal holds the point until a new point, a clear, `gimbal/stop`, `gimbal/center` or another command. An empty `frame_id` or a NaN coordinate clears the point and returns the gimbal to the manual mode. A frame without a transform to `tf.world_frame` logs one warning and keeps the last point TF gave.
+The gimbal tracks the point until a new point, a clear, `gimbal/stop`, `gimbal/center` or another command. An empty `frame_id` or a NaN coordinate clears the point and returns the gimbal to the manual mode. A frame without a transform to `tf.world_frame` logs one warning and keeps the last point TF gave.
 
 The camera's own image tracker is a separate feature under `camera/track/`.
 
@@ -37,7 +37,7 @@ The Support column of the tables below names what the camera's profile must have
 | calibrate | the two PTZ calibration steps | c10, c10pro, c11, c12, c12ai, c13, c14pro, c20 |
 | trim | the PTZ trims | c10, c10pro, c11, c12, c12ai, c13, c14, c14pro, c20 |
 | mount | mount modes | `standard` and `inverted` on c10, c10pro, c11, c12, c12ai, c13, c14, c14pro; `nose` on c01 |
-| zoom | DZM | c01pro (in and out only); c11, c12, c12ai, c13 (digital); c14, c14pro (hybrid) |
+| zoom | DZM | c11, c12, c12ai, c13 (digital); c14, c14pro (hybrid) |
 | zoom steps | DZM with zoom steps | c11, c12, c12ai, c13, c14, c14pro |
 | lens | the telephoto and wide lens buttons | c11, c13, c14, c14pro |
 | thermal | a thermal palette setting | c12, c12ai, c13, c14, c14pro |
@@ -51,7 +51,6 @@ The Support column of the tables below names what the camera's profile must have
 | settings | any camera setting | every profile except generic |
 | network | an address change and a model read that verifies it | c01, c01pro, c10pro, c11, c12, c12ai, c13, c14, c14pro |
 | clock | TIM | every profile except c20, generic |
-| RST, RTF | the tag in the profile `supports` list | no shipped profile |
 
 Capture and record exist on every profile: the System storage target on every profile, the Camera SD card target on c10, c10pro, c11, c12, c12ai, c13, c14 and c14pro.
 
@@ -86,17 +85,17 @@ The node publishes these topics per camera.
 
 | Topic | Type | QoS | Units, frame | Support | Content |
 |---|---|---|---|---|---|
-| `gimbal/attitude` | geometry_msgs/Vector3Stamped | reliable, depth 10 | x roll, y pitch, z yaw, deg, parent frame | attitude | gimbal attitude at the attitude stream rate |
-| `gimbal/state` | GimbalState | reliable, depth 10 | deg, deg/s, parent frame | gimbal | body attitude, earth yaw, quaternions, rates, pointing mode, limit flags, ages, `condition` |
+| `gimbal/attitude` | geometry_msgs/Vector3Stamped | reliable, depth 10 | x roll, y pitch, z yaw, deg, mount frame | attitude | gimbal attitude at the attitude stream rate |
+| `gimbal/state` | GimbalState | reliable, depth 10 | deg, deg/s, mount frame | gimbal | body attitude, earth yaw, quaternions, rates, pointing mode, limit flags, ages, `condition` |
 | `gimbal/info` | GimbalInfo | reliable, transient local, depth 1 | deg, deg/s | gimbal | axes, limits, rate unit, install angle, mount modes, tags, capability flags |
-| `gimbal/pointing_state` | PointingState | reliable, depth 10 | deg, m, parent frame | gimbal | pointing mode, source, loop, target, error, saturation and staleness flags |
-| `gimbal/target` | geometry_msgs/Vector3Stamped | reliable, depth 10 | y pitch, z yaw, deg, parent frame | gimbal | pointing target of the active mode |
+| `gimbal/pointing_state` | PointingState | reliable, depth 10 | deg, m, mount frame | gimbal | pointing mode, source, loop, target, error, saturation and staleness flags |
+| `gimbal/target` | geometry_msgs/Vector3Stamped | reliable, depth 10 | y pitch, z yaw, deg, mount frame | gimbal | pointing target of the active mode |
 | `gimbal/orientation` | geometry_msgs/QuaternionStamped | reliable, depth 10 | `tf.base_frame` | feedback | camera orientation in the body frame |
 | `gimbal/orientation_world` | geometry_msgs/QuaternionStamped | reliable, depth 10 | `tf.world_frame` | feedback | camera orientation in the world frame while the TF pose is fresh |
-| `camera/status` | CameraStatus | reliable, depth 1 | MB, s, us, child frame | all | link, model, firmware, hardware, gimbal version, uid, ip, stream URLs, recording per target, SD card, capture count, exposure time (-1 unknown) |
+| `camera/status` | CameraStatus | reliable, depth 1 | MB, s, us, camera frame | all | link, model, firmware, hardware, gimbal version, uid, ip, stream URLs, recording per target, SD card, capture count, exposure time (-1 unknown) |
 | `camera/settings` | CameraSettings | reliable, transient local, depth 1 | per key | settings | every profile setting with the value read from the camera, allowed values, unit, label and lens |
-| `camera/zoom` | ZoomState | reliable, transient local, depth 1 | step, factor, deg, child frame | zoom steps | zoom kind (`KIND_DIGITAL`, `KIND_HYBRID`, `KIND_OPTICAL`), step, largest step, factor, lens, field of view |
-| `camera/image_captured` | ImageCaptured | reliable, depth 10 | deg, child frame | all | one message per photo: `card` and `host` as `STATE_*`, the host files, the camera orientation, `geotagged` where the camera tagged it with the autopilot position; position NaN |
+| `camera/zoom` | ZoomState | reliable, transient local, depth 1 | step, factor, deg, camera frame | zoom steps | zoom kind (`KIND_DIGITAL`, `KIND_HYBRID`, `KIND_OPTICAL`), step, largest step, factor, lens, field of view |
+| `camera/image_captured` | ImageCaptured | reliable, depth 10 | deg, camera frame | all | one message per photo: `card` and `host` as `STATE_*`, the host files, the camera orientation, `geotagged` where the camera tagged it with the autopilot position; position NaN |
 | `camera/track/status` | TrackStatus | reliable, depth 10 | 0 to 1, deg, stream optical frame | image tracker | state, mode, box, confidence; `source` `top` or `ai` |
 | `camera/track/targets` | TrackTargets | reliable, depth 10 | 0 to 1, stream optical frame | AI targets | detected targets with class and confidence |
 | `rangefinder/range` | sensor_msgs/Range | reliable, depth 10 | m, rangefinder frame | rangefinder | each laser range read, every 500 ms while the rangefinder is on; +inf when out of range |
@@ -118,13 +117,13 @@ The image topics `<stream>/image_raw`, `<stream>/image_raw/compressed`, `<stream
 
 ### TF frames
 
-The frames of a camera form one tree under its parent frame, `tf.parent_frame`, once the camera reports its attitude. A model without the feedback support reports none, and the bridge publishes no child frame for it. The bridge publishes no transform for the parent frame. A parent frame named in place of `base_link`, such as one at the camera's position on the vehicle, is a frame of the vehicle model with its axes along the vehicle body. After a `tf.frames` switch goes false, a node that already holds its static frame from the bridge keeps that frame until the node or another publisher of the frame restarts.
+The frames of a camera form one tree under its mount frame, `tf.parent_frame`, once the camera reports its attitude. A model without the feedback support reports none, and the bridge publishes no camera frame for it. The bridge publishes no transform for the mount frame. A mount frame named in place of `base_link`, such as one at the camera's position on the vehicle, is a frame of the vehicle model with its axes along the vehicle body. After a `tf.frames` switch goes false, a node that has already received its static frame from the bridge keeps that frame until the node or another publisher of the frame restarts.
 
 | Frame | Parent | Kind | Switch | Content |
 |---|---|---|---|---|
-| `tf.child_frame`, else `<camera>_camera_link` | parent frame | dynamic | `tf.frames.child` | camera orientation in FLU for every mount, x along the optical axis |
-| `video.streams.<stream>.optical_frame`, else `<camera>_<stream>_optical` | child frame | static | `tf.frames.optical` | z forward, x right, y down; one per profile stream |
-| `tf.rangefinder_frame`, else `<camera>_rangefinder` | child frame | static | `tf.frames.rangefinder` | laser axis along x; rangefinder models only |
+| `tf.child_frame`, else `<camera>_camera_link` | mount frame | dynamic | `tf.frames.child` | camera orientation in FLU for every mount, x along the optical axis |
+| `video.streams.<stream>.optical_frame`, else `<camera>_<stream>_optical` | camera frame | static | `tf.frames.optical` | z forward, x right, y down; one per profile stream |
+| `tf.rangefinder_frame`, else `<camera>_rangefinder` | camera frame | static | `tf.frames.rangefinder` | laser axis along x; rangefinder models only |
 
 ## Services
 
@@ -134,7 +133,7 @@ The node offers these services per camera.
 |---|---|---|---|
 | `gimbal/set_angle` | SetGimbalAngle | angle | angle target; answers the applied angles and whether they were clamped |
 | `gimbal/move_relative` | MoveGimbalRelative | relative | moves yaw and pitch by the given degrees from the current angle; speed 0 uses `gimbal.slew_dps` |
-| `gimbal/hold_heading` | std_srvs/SetBool | yaw | true holds the current camera heading and pitch; false returns to the manual mode |
+| `gimbal/hold_heading` | std_srvs/SetBool | yaw | true keeps the camera at its current heading and pitch; false returns to the manual mode |
 | `gimbal/center` | std_srvs/Trigger | gimbal | PTZ center; ends any pointing mode |
 | `gimbal/point_down` | std_srvs/Trigger | gimbal | the camera's down command, the angle form where the model has none; refused on the inverted mount; ends any pointing mode |
 | `gimbal/stop` | std_srvs/Trigger | gimbal | stops motion and ends any pointing mode |
@@ -162,16 +161,12 @@ The node offers these services per camera.
 | `rangefinder/enable` | std_srvs/SetBool | rangefinder | true reads the range every 500 ms, each read on `rangefinder/range`; saved to the camera file |
 | `system/info` | GetSystemInfo | all | model, firmware, hardware, gimbal version, uid, ip, gateway |
 | `network/set` | SetNetwork | network | moves the camera to `ip` and verifies it there within 30 s; an empty gateway keeps the camera's own where it is in the new subnet, else takes host 11 of that subnet; `confirm` true required; renames the camera file |
-| `network/reset` | std_srvs/Trigger | RST | resets the camera network configuration; refused while the vehicle is armed or the camera records |
-| `camera/reboot` | std_srvs/Trigger | RTF | reboots the camera; refused while the vehicle is armed or the camera records |
 | `<stream>/set_camera_info` | sensor_msgs/SetCameraInfo | calibration stream | stores the calibration with the image orientation; published from the camera's next start |
 | `sync_time` | std_srvs/Trigger | clock | sets the camera clock to the host clock |
 | `refresh` | std_srvs/Trigger | all | re-reads every setting and republishes `camera/settings` |
 | `firmware/status` | GetFirmwareStatus | all | installed camera and gimbal versions, matching index entries and stored images; `check_server` queries the server |
 
 No service starts or stops a stream: every profile stream runs while the core service runs.
-
-> `camera/reboot` can also restore the camera's factory settings: after a reboot, call `refresh` and check `camera/settings`.
 
 ## Actions
 
@@ -184,7 +179,7 @@ The node offers these actions per camera.
 
 ## Parameters
 
-The node declares these parameters per camera, as `<prefix>.<key>`, where `<prefix>` is the camera's `ros.param_prefix`, the camera name while it is empty.
+The node declares these parameters per camera, as `<camera>.<key>`.
 
 | Key | Type | Default | Set | Function |
 |---|---|---|---|---|
@@ -193,9 +188,9 @@ The node declares these parameters per camera, as `<prefix>.<key>`, where `<pref
 | `tf.base_frame`, `tf.parent_frame`, `tf.child_frame`, `tf.frames.child`, `tf.frames.optical`, `tf.frames.rangefinder`, `tf.world_frame`, `tf.max_age_s` | per key | as the file key | read only | the camera file keys of the same name |
 | `settings.<key>` | per setting | camera readback | yes, per setting | one camera setting as the camera reports it ([Settings](#settings)) |
 
-A set of `gimbal.track.min_horiz_m` applies at once and is saved to the camera file. A set of `recording.card` or `recording.host` ticks or clears Camera SD card or System storage on the camera view and is saved to the camera file; a box changed on the camera view sets the parameter. A model without the target has no such parameter. A set of `settings.<key>` writes the camera; when the camera refuses one key of a set, the keys of that set already written return to their previous values. A set of a read-only key answers the configuration page as the way to change it; `gimbal.track.min_horiz_m` is absent on a profile without the yaw support.
+A set of `gimbal.track.min_horiz_m` applies at once and is saved to the camera file. A set of `recording.card` or `recording.host` ticks or clears Camera SD card or System storage on the camera view and is saved to the camera file; a box changed on the camera view sets the parameter. A model without the target has no such parameter. A set of `settings.<key>` writes the camera; when the camera refuses one key of a set, the keys of that set already written return to their previous values. A set of a read-only key answers the Configuration tab as the way to change it; `gimbal.track.min_horiz_m` is absent on a profile without the yaw support.
 
-The launch file `ros2 launch skydroid_cam_bridge bridge.launch.py config_dir:=<config-dir>` runs the core, both branches and the ROS surfaces in one process, with a node of the same name and the same parameters, each under the camera name whatever `ros.param_prefix` sets; a settings folder in use by the core service or another node is refused. That node also offers the stream `alive` topics, the `<stream>/video/status` and `~/video/status_all` services ([video_pipeline.md](video_pipeline.md#topics-and-services)) and the media services below.
+The launch file `ros2 launch skydroid_cam_bridge bridge.launch.py config_dir:=<config-dir>` runs the core, both branches and the ROS surfaces in one process, with a node of the same name and the same parameters; a settings folder in use by the core service or another node is refused. That node also offers the stream `alive` topics, the `<stream>/video/status` and `~/video/status_all` services ([video_pipeline.md](video_pipeline.md#topics-and-services)) and the media services below.
 
 | Service | Type | Effect |
 |---|---|---|
@@ -205,7 +200,7 @@ The launch file `ros2 launch skydroid_cam_bridge bridge.launch.py config_dir:=<c
 
 ## Settings file keys
 
-The settings folder `~/.config/skydroid_bridge` of the service user contains the node file `node.yaml` and one camera file per camera in `cameras/`, named `<camera-ip>_<port>.yaml`; the configuration page, ROS and MAVLink write them. A camera file is built from its model's defaults and read at the camera's start, and the web UI offers `Restart <camera> to apply` after a change that takes effect at a restart; the mount, the install angle, the capture targets, the settings and the identity apply at once. The `mavlink` keys are listed in [mavlink_interface.md](mavlink_interface.md#camera-file-keys) and the `video` keys in [video_pipeline.md](video_pipeline.md#camera-file-keys).
+The settings folder `~/.config/skydroid_bridge` of the service user contains the node file `node.yaml` and one camera file per camera in `cameras/`, named `<camera-ip>_<port>.yaml`; the web UI, ROS and MAVLink write them. A camera file is built from its model's defaults and read at the camera's start, and the web UI offers `Restart <camera> to apply` after a change that takes effect at a restart; the mount, the install angle, the capture targets, the settings and the identity apply at once. The `mavlink` keys are listed in [mavlink_interface.md](mavlink_interface.md#camera-file-keys) and the `video` keys in [video_pipeline.md](video_pipeline.md#camera-file-keys).
 
 ### Camera file
 
@@ -217,7 +212,7 @@ A camera file contains `name`, the camera's name, and `origin`, the model and th
 | `ip` | string | profile `default_ip` | camera address |
 | `port` | int | profile | port of the camera commands; the gimbal port on a model with a separate camera link |
 | `transport` | string | profile | link of the camera commands, `udp` or `tcp` |
-| `camera_port` | int | profile | camera control port for D, M and E frames; no shipped profile sets it |
+| `camera_port` | int | profile | camera control port for D, M and E frames; 8100 on c20 |
 | `camera_transport` | string | profile | camera control link, `udp` or `tcp` (c20) |
 | `ros.enabled` | bool | true | false: no topics, services, parameters, TF frames, actions or images for this camera |
 
@@ -228,7 +223,6 @@ These keys belong to the ROS branch: they name the camera's topics and services,
 | Key | Type | Default | Units | Function |
 |---|---|---|---|---|
 | `ros.namespace` | string | '' | | prefix of every relative name of the camera; `/skydroid/<camera>` by default |
-| `ros.param_prefix` | string | '' | | prefix of the camera's parameter names, a letter then letters, digits or `_`; the camera name by default |
 | `ros.names` | map | {} | | default name to name for each topic, service, action, stream base or `<stream>/<name>` that differs; a name with a leading `/` is full |
 | `ros.off` | string[] | [] | | default names of the topics, services and actions the camera does not create, `<stream>/alive`, `<stream>/video/status`, `<stream>/camera_info` and `<stream>/set_camera_info` included |
 | `tf.base_frame` | string | base_link | | vehicle body frame; the vehicle attitude and position are read from it; neither is read while it is empty |
@@ -236,13 +230,13 @@ These keys belong to the ROS branch: they name the camera's topics and services,
 | `tf.child_frame` | string | '' | | frame that turns with the gimbal; `<camera>_camera_link` by default |
 | `tf.rangefinder_frame` | string | '' | | rangefinder frame; `<camera>_rangefinder` by default; rangefinder models only |
 | `video.streams.<stream>.optical_frame` | string | '' | | optical frame of the stream's images; `<camera>_<stream>_optical` by default |
-| `tf.frames.child`, `tf.frames.optical`, `tf.frames.rangefinder` | bool | true | | publishes the child frame, the optical frames, the rangefinder frame |
-| `tf.world_frame` | string | odom | | world frame of the vehicle position, of tracked points and of the world quaternion |
-| `tf.max_age_s` | double | 0.3 | s | oldest transform accepted for the vehicle pose and a tracked point |
-| `gimbal.track.min_horiz_m` | double | 2.0 | m | below this horizontal distance to the tracked point the yaw is held |
+| `tf.frames.child`, `tf.frames.optical`, `tf.frames.rangefinder` | bool | true | | publishes the camera frame, the optical frames, the rangefinder frame |
+| `tf.world_frame` | string | map | | world frame of the vehicle position, of tracked points and of the world quaternion |
+| `tf.max_age_s` | double | 0.3 | s | oldest vehicle pose accepted; an older pose pauses point tracking and stops earth-frame yaw and heading follow; the transform of a tracked point has no age limit |
+| `gimbal.track.min_horiz_m` | double | 2.0 | m | below this horizontal distance to the tracked point the yaw stays fixed |
 | `state.position_hold_s` | double | 5.0 | s | a tracked point keeps its bearing this long after the TF pose goes stale, then the gimbal stops |
 
-A camera is active while it creates at least one name: a topic, service or action of the tables, `<stream>/alive`, `<stream>/video/status` or `<stream>/set_camera_info` not in `ros.off`, `<stream>/image_raw`, `<stream>/image_raw/compressed` or `<stream>/packets` while its switch `raw`, `compressed` or `packets` is on, or `<stream>/camera_info` while it is not in `ros.off` and `raw` or `compressed` of its stream is on. An active camera holds its namespace, every name under it and each of its own names, switched on or off, with `ros.enabled` true or false. Another active camera is refused when its namespace equals, contains or lies under that namespace, or when one of its names equals a held name or lies under the namespace. A camera with every name switched off holds no namespace and no name. The names of one camera differ from each other, switched on or off, and two cameras never share a parameter prefix, a child frame, an optical frame or a rangefinder frame.
+A camera is active while it creates at least one name: a topic, service or action of the tables, `<stream>/alive`, `<stream>/video/status` or `<stream>/set_camera_info` not in `ros.off`, `<stream>/image_raw`, `<stream>/image_raw/compressed` or `<stream>/packets` while its switch `raw`, `compressed` or `packets` is on, or `<stream>/camera_info` while it is not in `ros.off` and `raw` or `compressed` of its stream is on. An active camera reserves its namespace, every name under it and each of its own names, switched on or off, with `ros.enabled` true or false. Another active camera is refused when its namespace equals, contains or lies under that namespace, or when one of its names equals a reserved name or lies under the namespace. A camera with every name switched off reserves no namespace and no name. The names of one camera differ from each other, switched on or off, and two cameras never share a camera frame, an optical frame or a rangefinder frame.
 
 ### Camera keys
 
@@ -268,7 +262,7 @@ These keys belong to the camera and apply to commands from every surface.
 | `top.header_fallback` | bool | true | | resends once with the other header case after ERE or timeout |
 | `top.local_port` | int | any free port | | bridge UDP port of the camera command link; 5000 the vendor RC port |
 | `ai.local_port` | int | 1030 | | AI channel UDP port on the bridge, assigned by the bridge from 1030, one per camera; the camera port comes from the profile |
-| `ai.install_angle_deg` | double | profile, else 30 | deg | install angle, 20 to 60 (c01, c01pro) |
+| `ai.install_angle_deg` | double | profile, else 30 | deg | install angle, 20 to 60 (c01, c01pro); written through the camera, with the Nose mount on c01 and by itself on c01pro |
 | `media.port` | int | profile card port, then 2121, then 21 | | card server port |
 | `media.cache_mb` | int | 500 | MB | thumbnail cache cap |
 
@@ -287,11 +281,11 @@ Each camera file carries an `identity` mapping that the bridge fills the first t
 
 When the link is lost, the bridge searches every address of `discovery.subnets`, the recorded and pinned addresses and the profile `default_ip`, with `discovery.enabled` on or off, and offers the sole reply of the recorded model as `<camera> found at <address>`; Follow moves the camera file, control, video and preview to that address. A different model at the configured address is a collision, shown on the camera view.
 
-A camera found away from `identity.pinned_ip` gets an offer in its Camera section on the configuration page to write the pinned address back.
+A camera found away from `identity.pinned_ip` gets an offer in its Camera section on the Configuration tab to write the pinned address back.
 
 ### Node keys
 
-These keys of the node file apply to every camera; the `web` keys belong to the web UI and the `mavlink.camera_definition` keys to the MAVLink branch. A node file that holds only some keys is valid, from the core's first start on: every absent key takes its default.
+These keys of the node file apply to every camera; the `web` keys belong to the web UI and the `mavlink.camera_definition` keys to the MAVLink branch. A node file that contains only some keys is valid, from the core's first start on: every absent key takes its default.
 
 | Key | Type | Default | Function |
 |---|---|---|---|
@@ -306,7 +300,7 @@ These keys of the node file apply to every camera; the `web` keys belong to the 
 | `control_plane.path` | string | '' | path of the core's control socket; the standard location by default |
 | `recording.folder` | string | ~/skydroid_media | media folder of every camera: an absolute path or one starting with `~` |
 | `recording.max_mb` | int | 0 | size cap of the media folder, MB; System storage saving is refused or stopped at it; 0 no cap |
-| `recording.segment_s` | int | 60 | video file length, s, 1 to 3600 |
+| `recording.segment_s` | int | 0 | video file length, s, 0 to 3600; 0 does not split a recording by length |
 | `recording.format` | string | mp4 | video file type, `mp4` or `mkv` |
 | `recording.min_free_mb` | int | 500 | free disk space below which System storage saving is refused, MB |
 
@@ -314,12 +308,12 @@ These keys of the node file apply to every camera; the `web` keys belong to the 
 
 ## Settings
 
-Each setting is the parameter `<prefix>.settings.<key>` and a key of `camera/set_setting`. A profile without the setting has no such parameter. A changed setting is saved to the camera file; a connect reads the camera and writes no setting.
+Each setting is the parameter `<camera>.settings.<key>` and a key of `camera/set_setting`. A profile without the setting has no such parameter. A changed setting is saved to the camera file; a connect reads the camera and writes no setting.
 
 | Key | Values | Profiles |
 |---|---|---|
 | `palette` | `white_hot` `sepia` `ironbow` `rainbow` `night` `aurora` `red_hot` `jungle` `medical` `black_hot` `glory_hot` | c12, c12ai, c13, c14, c14pro |
-| `video.flip_h`, `video.flip_v` | true, false | c01, c01pro, c10, c10pro, c11, c12, c12ai, c13, c14, c14pro |
+| `video.flip_h`, `video.flip_v` | true, false | c10, c10pro, c11, c12, c12ai, c13, c14, c14pro |
 | `video.bitrate_kbps` | 1024, 2048, 4096, 8192 kbit/s | c01, c01pro, c10, c10pro, c11, c12, c12ai, c13, c14, c14pro |
 | `stream.resolution` | `720p` `1080p` | c14pro; the model strings C12PRO of c12 and C14LITE of c14 |
 | `stream.encoding` | `h265` `h264` | c14pro; the model strings C12PRO of c12 and C14LITE of c14 |

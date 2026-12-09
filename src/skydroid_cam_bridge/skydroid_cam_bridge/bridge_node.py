@@ -228,8 +228,7 @@ class BridgeNode(Node):
 
     @staticmethod
     def _names(unit):
-        # The parameter file of the launch path keys every camera parameter by the camera name.
-        return Names(unit.cfg, unit.name, unit.profile, param_prefix=unit.name)
+        return Names(unit.cfg, unit.name, unit.profile)
 
     def _configure(self, name):
         """configure(key, value) of a pointer key the ROS surface sets: the core writes it to the camera file."""
@@ -660,7 +659,7 @@ class _CameraSurfaces:
 
 def clash_line(name, names, built):
     """The refusal line of camera name whose namespace or ROS names an active camera of built {name: Names} holds, or
-    whose published frames or parameter prefix a camera of built holds; '' when none does."""
+    whose published frames a camera of built holds; '' when none does."""
     frames = names.published_frames()
     for other, theirs in built.items():
         if other == name or theirs is None:
@@ -674,9 +673,6 @@ def clash_line(name, names, built):
         if key is not None:
             return (f'{name}.ros  refused - {key} {frames[key]} used by {other}. '
                     f'Set another frame in the ROS section of {name}.')
-        if names.param_prefix == theirs.param_prefix:
-            return (f'{name}.ros  refused - parameter prefix {names.param_prefix} used by {other}. '
-                    f'Set another prefix in the ROS section of {name}.')
     return ''
 
 

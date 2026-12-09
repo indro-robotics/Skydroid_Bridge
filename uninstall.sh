@@ -253,6 +253,19 @@ check_overrides() {
     fi
 }
 
+# systemctl --user reaches the manager on its private socket, or on the session bus that dbus-user-session adds.
+user_manager_at() { [[ -S "$1/systemd/private" || -S "$1/bus" ]]; }
+
+# A su, sudo or bare SSH shell carries no XDG_RUNTIME_DIR, so systemctl --user finds no manager; points this run at the user's manager.
+user_bus() {
+    local dir
+    [[ -z "${ROOT}" && -z "${XDG_RUNTIME_DIR:-}" ]] || return 0
+    dir="/run/user/$(id -u)"
+    user_manager_at "${dir}" || return 0
+    export XDG_RUNTIME_DIR="${dir}"
+    [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || ! -S "${dir}/bus" ]] || export DBUS_SESSION_BUS_ADDRESS="unix:path=${dir}/bus"
+}
+
 refuse_locked() {
     local pid=""
     { read -r pid < "${LOCK_FILE}"; } 2> /dev/null
@@ -335,6 +348,7 @@ preflight() {
         return 4
     fi
     check_overrides || return 4
+    user_bus
     if ! declare -F manifest_plan > /dev/null; then
         refuse "${WS}/scripts/skydroid_manifest.sh not loaded. Restore it from the repository."
         return 4
@@ -1752,7 +1766,6 @@ main() {
         usage
         return 0
     fi
-    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     trap 'on_signal INT' INT
     trap 'on_signal HUP' HUP
     trap 'on_signal TERM' TERM

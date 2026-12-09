@@ -1,4 +1,4 @@
-"""The HTTP server of the web page serves its routes, static files, server-sent events and MJPEG streams."""
+"""The HTTP server of the web UI serves its routes, static files, server-sent events and MJPEG streams."""
 
 from __future__ import annotations
 
@@ -741,7 +741,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def h_api_web_restart(self) -> None:
         restart = getattr(self.web, 'restart', None)
         if not callable(restart):
-            self._json(501, {'ok': False, 'message': 'web page restart  not served. Restart skydroid_webui.service.'})
+            self._json(501, {'ok': False, 'message': 'web UI restart  not served. Restart skydroid_webui.service.'})
             return
         self._json(200, {'ok': True})
         # The reply is sent first; the next request starts a new page process.

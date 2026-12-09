@@ -449,7 +449,8 @@ class MavlinkAdapter:
         if name in self._unrouted:
             return
         self._unrouted.add(name)
-        self.log.warning(f'{name}.mavlink  off - no MAVLink router block. Check the MAVLink router on the Node tab.')
+        self.log.warning(f'{name}.mavlink  off - no MAVLink router block. '
+                         'Check Manage router file and Router file in the MAVLink section of the Node tab.')
 
     def _profile(self, entry: dict):
         profile = profile_from_wire(entry.get('profile'))

@@ -21,7 +21,7 @@ A C14LITE runs the visible stream only.
 
 ## Relay server
 
-The relay server re-serves every camera stream on the host at `rtsp://<host-address>:8554/<camera>/<stream>`, for any number of clients: QGC, VLC, recorders. The camera page shows each relay URL with a Copy control, and VIDEO_STREAM_INFORMATION advertises it to QGC while the stream has no Forward video to target.
+The relay server re-serves every camera stream on the host at `rtsp://<host-address>:8554/<camera>/<stream>`, for any number of clients: QGC, VLC, recorders. Stream addresses on the Control tab shows each relay URL with a Copy control, and VIDEO_STREAM_INFORMATION advertises it to QGC while the stream has no Forward video to target.
 
 ```bash
 gst-launch-1.0 rtspsrc location=rtsp://<host-address>:8554/front/visible latency=0 ! fakesink
@@ -55,7 +55,7 @@ ros2 topic echo /skydroid/front/visible/alive
 
 ## Camera file keys
 
-The `video` block of a camera is read at the camera's start; a change of `video.reliable`, `video.output_encoding` or a stream's `raw`, `compressed`, `packets`, `max_fps`, `optical_frame` or `calibration` rebuilds the camera's ROS images and leaves the camera link running. The label in parentheses is the web page's.
+The `video` block of a camera is read at the camera's start; a change of `video.reliable`, `video.output_encoding` or a stream's `raw`, `compressed`, `packets`, `max_fps`, `optical_frame` or `calibration` rebuilds the camera's ROS images and leaves the camera link running. The label in parentheses is the web UI's.
 
 | Key | Default | Function |
 |---|---|---|
@@ -73,7 +73,7 @@ Each stream entry `video.streams.<stream>` takes its own keys.
 | `compressed` | true | publishes `image_raw/compressed` and `camera_info` while ROS is on (Compressed images) |
 | `packets` | false | publishes the encoded video on `packets` while ROS is on (Foxglove compressed video) |
 | `max_fps` | 0 | highest frame rate of the raw and compressed images, fps; 0 publishes every frame (Frame rate cap) |
-| `optical_frame` | '' | frame of the stream's images and optical TF frame; `<camera>_<stream>_optical` by default (Optical frame) |
+| `optical_frame` | '' | frame of the stream's images and optical TF frame; `<camera>_<stream>_optical` by default (Visible optical frame, Thermal optical frame) |
 | `sinks` | [] | each `udp://<host>:<port>`: the stream as RTP over UDP (Forward video to) |
 | `forward` | true | sends the stream to its `sinks`; false stops forwarding and keeps the targets (Forward video) |
 | `calibration` | '' | ROS camera_info YAML in `calibrations/` of the settings folder, else in the package (Calibration) |
@@ -102,9 +102,9 @@ The camera's own encoder is set by the camera settings below, written over the c
 | `settings.video.flip_h`, `settings.video.flip_v` | horizontal and vertical flip |
 | `settings.stream.encoding` | H.264 or H.265 on a c14pro, C12PRO or C14LITE; the node follows it at the next stream start |
 
-On a model with mount modes no page offers the flips: each mount change sets both, on for Inverted and off for Standard.
+On a model with mount modes the web UI offers no flip switch: each mount change sets both flips, on for Inverted and off for Standard.
 
-A calibration file is a ROS camera_info YAML as `camera_calibration` writes it, made at the stream's own image size, for the main stream of a model without electronic image stabilisation. The configuration page stores a dropped file, or a calibration solved from captured frames, as `calibrations/<camera>_<stream>.yaml` in the settings folder and names it in the stream's `calibration` key; the stream reads it at its next start and publishes it at zoom step 0 only.
+A calibration file is a ROS camera_info YAML as `camera_calibration` writes it, made at the stream's own image size, for the main stream of a model without electronic image stabilisation. The Configuration tab stores a dropped file, or a calibration solved from captured frames, as `calibrations/<camera>_<stream>.yaml` in the settings folder and names it in the stream's `calibration` key; the stream reads it at its next start and publishes it at zoom step 0 only.
 
 ## Forward video to QGC
 

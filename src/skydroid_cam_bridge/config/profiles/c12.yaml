@@ -10,9 +10,9 @@ axes: [yaw, pitch]                      # gimbal axes; commands for an absent ax
 gimbal:                                 # gimbal wire signs, rate frame, pointing loop and rates
   yaw_rate_sign: 1                      # GSY sign against the TOP convention on the hanging mount, 1 or -1
   yaw_angle_sign: 1                     # GAY sign against the TOP convention on the hanging mount, 1 or -1
-  yaw_feedback_sign: 1                  # GAC yaw sign against the TOP convention on the hanging mount, 1 or -1
+  yaw_feedback_sign: -1                 # GAC yaw sign against the TOP convention on the hanging mount, 1 or -1
   two_axis_gam: false                   # true sends a two-axis angle as one GAM frame, false as GAY then GAP
-  inverted: {pitch_sign: -1, pitch_rate_sign: 1, yaw_rate_sign: 1, yaw_angle_sign: 1, yaw_feedback_sign: -1}  # inverted mount signs against the hanging mount
+  inverted: {pitch_sign: -1, pitch_rate_sign: 1, yaw_rate_sign: 1, yaw_angle_sign: 1, yaw_feedback_sign: 1}  # inverted mount signs against the hanging mount
   roll_held: true                       # roll holds level on this model
   attitude_stream_hz: 20                # GAC attitude report rate requested at connect, Hz, 0 to 100; 0 off
   control:                              # bridge pointing loop of the point tracking, angle hold and soft follow modes; bridge tuning, not a camera value

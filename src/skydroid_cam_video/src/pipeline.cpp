@@ -184,7 +184,7 @@ RecordFormat parse_record_format(const std::string & value)
 
 int parse_record_segment_s(int64_t value)
 {
-  return static_cast<int>(parse_bounded("record_segment_s", value, 1, 3600));
+  return static_cast<int>(parse_bounded("record_segment_s", value, 0, 3600));
 }
 
 int64_t parse_record_min_free_mb(int64_t value)
@@ -327,12 +327,16 @@ SegmentBytes segment_bytes(const std::string & dir, const std::string & stamp, R
   return out;
 }
 
-bool record_cap_stop(uint64_t used_bytes, int64_t max_mb, const SegmentBytes & own, int first,
+bool record_cap_stop(uint64_t used_bytes, int64_t max_mb, const SegmentBytes & own, int first, int segment_s,
   int & reached_index)
 {
   if (record_cap_ok(used_bytes, max_mb)) {
     reached_index = -1;
     return false;
+  }
+  if (segment_s == 0) {
+    // An unsplit recording opens no next segment to wait for.
+    return true;
   }
   if (reached_index < 0) {
     // Before the first segment opens, that segment is the one to finish.
@@ -493,7 +497,7 @@ std::string build_pipeline(const PipelineOptions & o)
       s << " protocols=udp";
     }
   } else {
-    s << "udpsrc address=" << src.address << " port=" << src.port
+    s << "udpsrc address=" << src.address << " port=" << src.port << " buffer-size=" << kUdpBufferSize
       << " caps=\"application/x-rtp,media=video,clock-rate=90000,encoding-name="
       << (o.codec == Codec::H264 ? "H264" : "H265") << "\""
       << " ! rtpjitterbuffer latency=" << o.latency_ms << " drop-on-latency=true";
@@ -520,9 +524,11 @@ std::string build_pipeline(const PipelineOptions & o)
   }
   if (o.record.enabled) {
     // The branch parser repackages byte-stream as the avc or hvc1 form mp4mux accepts; splitmuxsink cuts on key frames.
+    // An unsplit mp4 is fragmented while written, readable up to its last fragment after a crash, and plain after EOS.
+    const char * muxer = o.record.format == RecordFormat::Mkv ? "matroskamux" :
+      o.record.segment_s == 0 ? "\"mp4mux fragment-duration=1000 fragment-mode=first-moov-then-finalise\"" : "mp4mux";
     s << queue << codec << "parse name=" << kRecordParser << " ! splitmuxsink name=" << kRecordSink
-      << " muxer="
-      << (o.record.format == RecordFormat::Mkv ? "matroskamux" : "mp4mux")
+      << " muxer=" << muxer
       << " location=\"" << o.record.location << "\" start-index=" << o.record.start_index
       << " max-size-time=" << static_cast<uint64_t>(o.record.segment_s) * 1000000000ULL;
   }

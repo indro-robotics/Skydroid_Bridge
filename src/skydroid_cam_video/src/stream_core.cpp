@@ -319,7 +319,7 @@ std::string StreamCore::stage_record(const ControlRequest & r)
     try {
       t.segment_s = parse_record_segment_s(*r.segment_s);
     } catch (const std::invalid_argument &) {
-      return "record_host refused - segment_s " + std::to_string(*r.segment_s) + " not 1 to 3600 s. Send segment_s 1 to 3600.";
+      return "record_host refused - segment_s " + std::to_string(*r.segment_s) + " not 0 to 3600 s. Send segment_s 0 to 3600.";
     }
   }
   if (r.format) {
@@ -1110,7 +1110,7 @@ void StreamCore::check_record_cap(std::chrono::steady_clock::time_point now)
     log(LogLevel::Warn, format("Record host  %s size unreadable, used %llu MB from the last scan, size cap %lld MB",
       rec_.cap_dir.c_str(), static_cast<unsigned long long>(used / kBytesPerMb), static_cast<long long>(max_mb)));
   }
-  if (!record_cap_stop(used, max_mb, own, first, cap_reached_index_)) {
+  if (!record_cap_stop(used, max_mb, own, first, options_.record.segment_s, cap_reached_index_)) {
     return;
   }
   const std::string line = format(

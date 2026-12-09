@@ -1,6 +1,6 @@
 # MAVLink interface
 
-This document lists every MAVLink message and command the MAVLink branch sends or handles for one camera, the camera definition it serves, its camera file keys and what QGroundControl (QGC) and PX4 do with each. The FMU parameters and the link check are in [px4_integration.md](px4_integration.md), and the ROS branch in [ros_interface.md](ros_interface.md).
+This document lists every MAVLink message and command the MAVLink branch sends or handles for one camera, the camera definition it serves, its camera file keys and what QGroundControl (QGC) and PX4 do with each. The flight controller parameters and the link check are in [px4_integration.md](px4_integration.md), and the ROS branch in [ros_interface.md](ros_interface.md).
 
 The MAVLink branch presents a camera without MAVLink support as a MAVLink camera and gimbal device, which the flight controller, QGC and planned missions drive; it reads nothing from ROS. The MAVLink adapter, the service `skydroid_mavlink.service`, runs the branch while MAVLink service on the Node tab or `skydroidctl mavlink on` has switched it on. A core restart drops both components and rebuilds them when the core is up again.
 
@@ -14,7 +14,7 @@ The MAVLink branch has these requirements.
 | Autopilot | PX4 1.13 or later (gimbal manager, camera trigger, DO_SET_ROI_LOCATION) |
 | Ground station | QGC 4.4 or later for the camera and gimbal controls; QGC 5.0 or later configures the H.265 streams automatically |
 | Router | mavlink-router v4 or later, one managed UDP endpoint per bridge |
-| Camera models | every profile of the root README's [Compatibility](../../../README.md#compatibility) table; the capability flags per model are listed under CAMERA_INFORMATION below |
+| Camera models | every profile of the package README's [Camera models](../README.md#camera-models) table; the capability flags per model are listed under CAMERA_INFORMATION below |
 
 One camera at a time is linked to MAVLink, selected in the Camera list of the MAVLink section on the Node tab. The linked camera is two components on the vehicle's system id, a camera (`mavlink.camera_component_id`) and a gimbal device (`mavlink.gimbal_component_id`), each sending HEARTBEAT at 1 Hz over MAVLink 2. The system id comes from the autopilot heartbeat; until the first one arrives the link sends nothing, heartbeats included.
 
@@ -31,7 +31,7 @@ These keys of a camera file configure its MAVLink branch; they are never ROS par
 | `mavlink.camera_component_id` | int | 100 | camera component id, 100 to 105 |
 | `mavlink.gimbal_component_id` | int | 154 | gimbal device component id, 154 or 171 to 175 |
 
-The port and the ids come from the camera's managed router block, which the bridge writes with the values of the camera file, and a linked camera without a block has no MAVLink component. A value another endpoint of the router file or another camera holds is replaced by the next free one, and the core log names both. With Manage router file off on the Node tab, they come from the camera file as written: a port outside 1024 to 65535 or among the video relay ports, a camera id outside 100 to 105 or a gimbal id outside 154 and 171 to 175 gives the camera no MAVLink component, and the core log names the key. QGC and PX4 camera_trigger reach the camera at every camera id from 100 to 105; PX4 missions send some items to 100 only ([px4_integration.md](px4_integration.md#bridge-requirements)).
+The port and the ids come from the camera's managed router block, which the bridge writes with the values of the camera file, and a linked camera without a block has no MAVLink component. A value another endpoint of the router file or another camera uses is replaced by the next free one, and the core log names both. With Manage router file off on the Node tab, they come from the camera file as written: a port outside 1024 to 65535 or among the video relay ports, a camera id outside 100 to 105 or a gimbal id outside 154 and 171 to 175 gives the camera no MAVLink component, and the core log names the key. QGC and PX4 camera_trigger reach the camera at every camera id from 100 to 105; PX4 missions send some items to 100 only ([px4_integration.md](px4_integration.md#bridge-requirements)).
 
 These node keys configure the camera definition server.
 
@@ -110,8 +110,8 @@ The camera component sends these messages.
 |---|---|---|
 | CAPTURE_IMAGE, CAN_CAPTURE_IMAGE_IN_VIDEO_MODE | a photo target | every profile |
 | CAPTURE_VIDEO, CAN_CAPTURE_VIDEO_IN_IMAGE_MODE | a record target | every profile |
-| HAS_BASIC_ZOOM | a digital or hybrid zoom | c01pro, c11, c12, c12ai, c13, c14, c14pro |
-| HAS_BASIC_FOCUS | an optical zoom | no shipped profile |
+| HAS_BASIC_ZOOM | a digital or hybrid zoom | c11, c12, c12ai, c13, c14, c14pro |
+| HAS_BASIC_FOCUS | an optical zoom | no profile |
 | HAS_VIDEO_STREAM | a profile stream | every profile |
 | HAS_TRACKING_POINT | GOT and SUM | c11, c12, c12ai, c13, c14pro |
 | HAS_TRACKING_RECTANGLE | GOT and SUM, or the AI tracker | c11, c12, c12ai, c13, c14pro, and a c14 that answers C14LITE |
@@ -186,7 +186,7 @@ The gimbal device component sends these messages.
 | HAS_NEUTRAL | the profile lists PTZ |
 | HAS_PITCH_AXIS | pitch axis |
 | HAS_PITCH_LOCK | pitch axis on a gimbal that takes angles: an angle command or attitude feedback |
-| HAS_ROLL_AXIS, HAS_ROLL_LOCK | roll axis and GAR in the profile `supports` list; no shipped profile |
+| HAS_ROLL_AXIS, HAS_ROLL_LOCK | roll axis and GAR in the profile `supports` list; no profile |
 | HAS_YAW_AXIS, HAS_YAW_FOLLOW | yaw axis; HAS_YAW_FOLLOW on a gimbal that takes angles |
 | HAS_YAW_LOCK, SUPPORTS_YAW_IN_EARTH_FRAME | a steerable yaw axis |
 | HAS_PITCH_FOLLOW, RETRACT, INFINITE_YAW, RC inputs | never |

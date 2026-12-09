@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import collections
 import errno
-import fcntl
 import http.server
 import ipaddress
 import logging
@@ -18,8 +17,6 @@ import math
 import os
 import queue
 import re
-import socket
-import struct
 import threading
 import time
 
@@ -28,6 +25,7 @@ os.environ.setdefault('MAVLINK20', '1')
 from pymavlink.dialects.v20 import common as m  # noqa: E402
 
 from skydroid_cam_bridge import pointing as pt  # noqa: E402
+from skydroid_cam_bridge.host_ip import first_ipv4  # noqa: E402
 from skydroid_cam_bridge.mavlink_bridge import (DEFAULT_CAMERA_COMPONENT, DEFAULT_GIMBAL_COMPONENT,  # noqa: E402
                                                 _BadParam, _Reply, _action, _finite, _firmware_u32, _int_param,
                                                 _is_refused, _is_unsupported, _nan)
@@ -112,26 +110,6 @@ def _command_name(cmd: int) -> str:
 
 def _sign(v: float) -> int:
     return 0 if _nan(v) or v == 0 else (1 if v > 0 else -1)
-
-
-def first_ipv4() -> str:
-    """First non-loopback IPv4 address of the host, link-local only when nothing else is up, or ''."""
-    link_local = ''
-    for _, ifname in socket.if_nameindex():
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack('256s', ifname[:15].encode()))
-        except OSError:
-            continue
-        ip = socket.inet_ntoa(packed[20:24])
-        if ip.startswith('127.'):
-            continue
-        # A 169.254 address has no route from the GCS subnet.
-        if ip.startswith('169.254.'):
-            link_local = link_local or ip
-            continue
-        return ip
-    return link_local
 
 
 def _udp_target(text) -> tuple | None:
@@ -742,7 +720,7 @@ class MavlinkCamera:
         return m.MAV_RESULT_ACCEPTED
 
     def _stop_camera_interval(self) -> None:
-        """Ends the interval capture the web page, ROS or the CLI started: the latest capture command wins."""
+        """Ends the interval capture the web UI, ROS or the CLI started: the latest capture command wins."""
         stop = getattr(self.camera, 'capture_stop', None)
         if not callable(stop):
             return

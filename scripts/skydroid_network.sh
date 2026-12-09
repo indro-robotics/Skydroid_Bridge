@@ -1124,7 +1124,7 @@ cmd_web_listen() {
         return 2
     fi
     if [[ ! "${port}" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
-        err "web.port  ${port} refused - outside 1 to 65535. Set Web page port in that range."
+        err "web.port  ${port} refused - outside 1 to 65535. Set Web UI port in that range."
         return 2
     fi
     # Under SKYDROID_ROOT the script runs without sudo, so the real systemctl would act on this host.

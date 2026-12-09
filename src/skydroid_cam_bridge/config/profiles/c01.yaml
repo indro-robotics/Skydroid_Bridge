@@ -28,7 +28,6 @@ install_angle_deg: 30                   # install angle the Nose mount writes wh
 ai:                                     # AI protocol channel facts
   port: 1030                            # AI channel UDP port on the camera
   functions: [view_angle, install_angle, version]  # AI functions the model answers
-card: {port: 2121, folder: /}           # card server, anonymous FTP, listed from the root
 limits:                                 # gimbal ranges of the camera
   pitch_deg: [-90, 0]                   # pitch range, degrees, up positive
   speed_max: 127                        # largest rate the TOP rate field carries, units of 0.5 deg/s
@@ -39,6 +38,5 @@ mavlink:                                # values reported in MAVLink CAMERA_INFO
   sensor_w_mm: 5.36                     # visible sensor width, mm; 1/2.6 in sensor at 16:9
   sensor_h_mm: 3.01                     # visible sensor height, mm; 1/2.6 in sensor at 16:9
 settings:                               # camera settings the model answers
-  video.flip_h: {tag: VOM, type: bool, default: false}  # visible stream horizontal flip
-  video.flip_v: {tag: VOM, type: bool, default: false}  # visible stream vertical flip
   video.bitrate_kbps: {tag: VOM, type: int, range: [1024, 8192], values: [1024, 2048, 4096, 8192], default: 2048}  # visible stream bitrate, kbit/s
+retired_settings: [video.flip_h, video.flip_v]  # settings a camera file may hold that the model lacks; the bridge skips them

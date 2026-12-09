@@ -232,7 +232,7 @@ class Cli:
         return EXIT_OK
 
     def config_set(self, args) -> int:
-        """One key of the node file, or with --camera of that camera's file, written through the web page's path."""
+        """One key of the node file, or with --camera of that camera's file, written through the web UI's path."""
         try:
             value = yaml.safe_load(args.value)
         except yaml.YAMLError as e:

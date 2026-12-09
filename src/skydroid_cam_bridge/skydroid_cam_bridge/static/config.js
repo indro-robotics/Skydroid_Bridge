@@ -241,12 +241,17 @@
     const nodeKeys = Array.isArray(s.node) ? s.node : (isObj(s.node) && Array.isArray(s.node.keys) ? s.node.keys : []);
     // Example entries of the page inputs that are no file key, by control id.
     const examples = {};
+    // The last number of the address the bridge writes by default, by control id.
+    const hosts = {};
     Object.keys(isObj(s.controls) ? s.controls : {}).forEach((id) => {
       const c = s.controls[id];
       if (isObj(c) && known(c.example) && c.example !== '') examples[id] = String(c.example);
+      const host = isObj(c) && (typeof c.host === 'number' || (typeof c.host === 'string' && c.host.trim() !== ''))
+        ? Number(c.host) : NaN;
+      if (Number.isInteger(host) && host >= 0 && host <= 255) hosts[id] = host;
     });
     return {
-      sections: sections, profiles: profiles, examples: examples,
+      sections: sections, profiles: profiles, examples: examples, hosts: hosts,
       help: isObj(s.help) ? Object.assign({}, s.help) : {}, labels: isObj(s.labels) ? Object.assign({}, s.labels) : {},
       node: nodeKeys.filter((k) => isObj(k) && typeof k.path === 'string').map(normKey),
       rosNamespace: typeof s.ros_namespace === 'string' ? s.ros_namespace : '',
@@ -415,6 +420,7 @@
     if (st) {
       const spec = specAt(STREAM_SPEC + st[2]);
       const label = spec ? specLabel(spec, true) : bareWords(st[2]);
+      if (st[2] === 'optical_frame') return cap1(st[1]) + ' ' + label.toLowerCase();
       return groupHeading(spec, st[1], entry) + ' ' + label + (st[3] !== undefined ? ', target ' + (Number(st[3]) + 1) : '');
     }
     const whole = /^video\.streams\.([^.]+)$/.exec(rest);
@@ -794,6 +800,17 @@
     return r && r.running === false && r.installed === false ? ROUTER_ABSENT : '';
   }
 
+  // No mavlink-router installed, from the node part of GET /api/status: every MAVLink part of the web UI is left out.
+  function routerMissing(node) {
+    const r = routerOf(node);
+    return !!r && r.installed === false;
+  }
+
+  // A camera key or Node tab key of MAVLink.
+  function mavlinkPath(path) {
+    return /^mavlink\./.test(String(path));
+  }
+
   // Warning lines of the MAVLink router; '' while none holds or the router file is managed by hand.
   function routerWarning(node) {
     const r = routerOf(node);
@@ -1121,12 +1138,12 @@
     return offered.length ? allowed.filter((v) => offered.indexOf(v) >= 0) : allowed.slice();
   }
 
-  // 'Bridge up 1:02:05, web page up 0:42' from the node part of GET /api/status.
+  // 'Bridge up 1:02:05, web UI up 0:42' from the node part of GET /api/status.
   function nodeFactsText(node) {
     const n = isObj(node) ? node : {};
     const parts = [];
     if (finite(n.bridge_uptime_s)) parts.push('bridge up ' + Sky.fmtDuration(n.bridge_uptime_s));
-    if (finite(n.uptime_s)) parts.push('web page up ' + Sky.fmtDuration(n.uptime_s));
+    if (finite(n.uptime_s)) parts.push('web UI up ' + Sky.fmtDuration(n.uptime_s));
     return cap1(parts.join(', '));
   }
 
@@ -1343,7 +1360,7 @@
 
   const Config = {
     nameError, normalizeSchema, cameraTitle, exampleOf, inputSize, sinkValue, applyBody, prefillText, rosNameError,
-    linkView, routerHold, routerAbsent, routerWarning, checkCalibration, nodeTab, streamFpsMax, modelName,
+    linkView, routerHold, routerAbsent, routerMissing, routerWarning, checkCalibration, nodeTab, streamFpsMax, modelName,
     webPending, serviceOf, GIMBAL_FIRMWARE_CAP, firmwareConfirm,
   };
 
@@ -1364,6 +1381,11 @@
     const example = exampleOf(spec);
     if (example) SkyUI.example(input, example);
     input.setAttribute('size', String(inputSize(spec, input.value)));
+  }
+
+  // Everything of one setting after its label, in this order: the control, any readout or note, the state line.
+  function fieldBody(parts) {
+    return el('span', { class: 'field-body' }, parts);
   }
 
   // A drop-down of the values; a value outside them heads the list, and none is selected while the value is unknown.
@@ -1398,12 +1420,25 @@
       return (nameOf && nameOf(path)) || (spec ? specLabel(spec) : bareWords(path));
     };
 
-    // A value back at the one in force leaves the draft.
+    // The value a text key shows while its value in force is empty; '' for a key without one.
+    function prefillOf(spec) {
+      const text = spec.type === 'str' || spec.type === 'ip';
+      return text && typeof spec.prefill === 'string' && spec.prefill ? spec.prefill : '';
+    }
+
+    function blank(path) {
+      const v = nodeValue(tab, path);
+      return v === '' || v === null || v === undefined;
+    }
+
+    // A value back at the one in force leaves the draft, as do the prefill and an emptied field over an empty value.
     function write(spec, value) {
       const path = spec.path;
       const v = value === undefined ? null : value;
       delete marks[path];
-      const same = v === null ? !has(tab.values, path) : JSON.stringify(v) === JSON.stringify(nodeValue(tab, path));
+      const pre = prefillOf(spec);
+      const same = pre && blank(path) && (v === null || v === pre) ? true
+        : (v === null ? !has(tab.values, path) : JSON.stringify(v) === JSON.stringify(nodeValue(tab, path)));
       if (same) draft.drop('node', '', path);
       else draft.set('node', '', path, v, own(path));
       redraw();
@@ -1415,11 +1450,12 @@
       redraw();
     }
 
-    // The value a control shows: the change waiting, else the value in force.
+    // The value a control shows: the change waiting, else the value in force; an empty value shows the prefill.
     function shown(spec) {
       const e = draft.get('node', '', spec.path);
-      if (!e) return nodeValue(tab, spec.path);
-      return e.value === null ? spec.default : e.value;
+      const v = !e ? nodeValue(tab, spec.path) : (e.value === null ? spec.default : e.value);
+      const pre = prefillOf(spec);
+      return pre && (v === '' || v === null || v === undefined) ? pre : v;
     }
 
     function listControl(spec, value) {
@@ -1497,8 +1533,8 @@
       const cls = 'field' + (mark ? ' refused' : '') + (draft.has('node', '', spec.path) ? ' changed' : '');
       return el('div', { class: cls, 'data-key': spec.path }, [
         el('label', { for: control.tagName !== 'DIV' ? id : null, text: specLabel(spec), title: helpText(spec) || null }),
-        control,
-        el('span', { class: 'setting-state', 'aria-live': 'polite', text: mark ? mark.text : '' }),
+        fieldBody([control,
+          el('span', { class: 'setting-state', 'aria-live': 'polite', text: mark ? mark.text : '' })]),
       ]);
     }
 
@@ -1678,7 +1714,7 @@
     mavlink: { section: 'MAVLink', label: 'MAVLink service' },
   };
 
-  // Bridge-wide settings waiting for Apply, the ROS and MAVLink sections with their service, and the MAVLink router.
+  // Bridge-wide settings waiting for Apply, the ROS and MAVLink sections with their service; MAVLink holds the router rows.
   function nodePage() {
     const ui = { sections: $('node-sections'), facts: $('node-facts'), log: $('log'), apply: $('btn-apply'),
       discard: $('btn-discard'), resetAll: $('btn-reset-all'), card: $('node-card'), readback: $('node-readback') };
@@ -1694,6 +1730,8 @@
     const draft = draftStore();
     const editor = nodeEditor(log, draw, draft, nameOf, () => greyed());
     let status = { node: {} };
+    // Until the first status the router state is unknown and counts as absent.
+    let statusSeen = false;
     let pushedAt = -Infinity;
     // Adapter services with a restart request pending.
     const serviceBusy = {};
@@ -1718,10 +1756,27 @@
     const fieldMarks = {};
     const LINK_ROUTE = '/api/mavlink';
     const RESTORE_ROUTE = '/api/router/restore';
+    // A router installed during an apply is read once the apply ends.
+    let routerDue = false;
 
     // The node card is greyed from its Apply until every applied setting reads back.
     function greyed() {
       return applying || rb.busy('node');
+    }
+
+    function noRouter() {
+      return !statusSeen || routerMissing(status.node);
+    }
+
+    // A change of the MAVLink section: its keys, its service, the camera link and the port and ids of the linked camera.
+    function mavlinkChange(e) {
+      return (e.scope === 'node' && mavlinkPath(e.path)) || (e.scope === 'service' && e.path === 'mavlink') ||
+        e.scope === 'link' || (e.scope === 'camera' && !!routeId(e.path));
+    }
+
+    // A field of the MAVLink section other than a node key, by field id.
+    function mavlinkField(id) {
+      return id === 'service-mavlink' || id.indexOf('mavlink-') === 0;
     }
 
     function branches() {
@@ -1740,13 +1795,16 @@
       return name && !serviceShown(name) ? name : '';
     }
 
+    // A refusal of a hidden field does not disable Apply.
     function refusals() {
-      return editor.refusals(governedOff) + Object.keys(fieldMarks).filter((k) => fieldMarks[k].page).length;
+      const gone = noRouter();
+      return editor.refusals((k) => governedOff(k) || (gone && mavlinkPath(k))) +
+        Object.keys(fieldMarks).filter((k) => fieldMarks[k].page && !(gone && mavlinkField(k))).length;
     }
 
-    // A change of a key its service hides, other than a return to its default, waits without turning Apply on.
+    // Waits without turning Apply on: a change of a key its service hides, other than a return to its default, and any MAVLink change without mavlink-router.
     function heldHidden(e) {
-      return e.scope === 'node' && e.value !== null && governedOff(e.path) !== '';
+      return (noRouter() && mavlinkChange(e)) || (e.scope === 'node' && e.value !== null && governedOff(e.path) !== '');
     }
 
     // The changes Apply sends.
@@ -1773,37 +1831,37 @@
       paintBusy();
     }
 
-    // The address the page moves to: the web page address, else this host where the page listens on every address.
+    // The address the web UI moves to: the Web UI address, else this host where the web UI listens on every address.
     function webUrl(tab) {
       const bind = String(nodeValue(tab, 'web.bind') || '');
       const host = bind && bind !== '0.0.0.0' ? bind : String((root.location && root.location.hostname) || 'localhost');
       return 'http://' + host + ':' + nodeValue(tab, 'web.port') + '/node';
     }
 
-    // The Web page section applies its own port and address, and restarts for the preview.
+    // The Web UI section applies its own port and address, and restarts for the preview.
     function webActions(tab) {
       const pend = webPending(tab);
       const out = [];
       if (pend.move) {
         out.push(el('button', {
-          type: 'button', id: 'btn-web-apply', class: 'primary', text: textOf('web-apply', 'Apply web page address'),
+          type: 'button', id: 'btn-web-apply', class: 'primary', text: textOf('web-apply', 'Apply web UI address'),
           title: helpOf('web-apply'),
           onclick: async () => {
             const url = webUrl(tab);
-            if (!root.confirm('Move the web page to ' + url.replace(/node$/, '') + '?')) return;
+            if (!root.confirm('Move the web UI to ' + url.replace(/node$/, '') + '?')) return;
             const r = await Sky.api('POST', ROUTES.webApply, { confirm: true });
-            if (!r.ok) log('web page address', r);
+            if (!r.ok) log('web UI address', r);
             if (r.ok && root.location) root.location.href = url;
           },
         }));
       }
       if (pend.restart) {
         out.push(el('button', {
-          type: 'button', id: 'btn-web-restart', class: 'primary', text: textOf('web-restart', 'Restart web page to apply'),
+          type: 'button', id: 'btn-web-restart', class: 'primary', text: textOf('web-restart', 'Restart web UI to apply'),
           title: helpOf('web-restart'),
           onclick: async () => {
             const r = await Sky.api('POST', ROUTES.webRestart, {});
-            if (!r.ok) log('web page restart', r);
+            if (!r.ok) log('web UI restart', r);
             if (r.ok && root.location && typeof root.location.reload === 'function') root.setTimeout(() => root.location.reload(), 2000);
           },
         }));
@@ -1811,7 +1869,7 @@
       return out.length ? [el('div', { class: 'row web-apply' }, out)] : [];
     }
 
-    // One read of the router section at a time: a status read and an apply that both start one share it.
+    // One router read at a time: a status read and an apply that both start one share it.
     let routerRead = null;
     function loadRouter() {
       if (!routerRead) routerRead = readRouter().finally(() => { routerRead = null; });
@@ -1819,12 +1877,23 @@
     }
 
     async function readRouter() {
+      routerDue = false;
+      // Both routes refuse with 409 without mavlink-router.
+      if (noRouter()) {
+        router = null;
+        takeLink(null);
+        routerDraft = null;
+        dropLocked();
+        draw();
+        return;
+      }
       const seq = ++reqSeq;
       const [r, m] = await Promise.all([Sky.api('GET', ROUTES.router), Sky.api('GET', LINK_ROUTE)]);
       if (m.ok) noteLink(linkView(m.body), seq);
-      // A bridge that serves no router or no camera link leaves that part out.
-      if (!r.ok && r.status !== 404 && r.status !== 501) log('router', r);
-      if (!m.ok && m.status !== 404 && m.status !== 501) log('MAVLink camera', m);
+      // A bridge without the route answers 404 or 501, and that part is left out.
+      const quiet = (x) => x.status === 404 || x.status === 409 || x.status === 501;
+      if (!r.ok && !quiet(r)) log('router', r);
+      if (!m.ok && !quiet(m)) log('MAVLink camera', m);
       // Without mavlink-router, with the file managed by hand, or with no router running and no file named, no router file is read.
       const bare = r.ok ? routerView(r.body, null) : null;
       const f = bare && bare.installed && bare.manage && (bare.running || bare.operator) ? await Sky.api('GET', ROUTES.routerFile) : null;
@@ -1870,12 +1939,13 @@
       return r;
     }
 
-    // Router file: an emptied field returns to the running router's file.
+    // Router file: an emptied field returns to the running router's file; the found file shown over no path is no change.
     function setRouterPath(input) {
       const v = router;
       const value = input.value.trim();
       editor.clearMark(ROUTER_CONF);
-      if (value === v.path || (!value && !v.operator)) draft.drop('node', '', ROUTER_CONF);
+      const same = value === v.path || (!v.path && value === v.detected) || (!value && !v.operator);
+      if (same) draft.drop('node', '', ROUTER_CONF);
       else draft.set('node', '', ROUTER_CONF, value || null, editor.own(ROUTER_CONF));
       draw();
     }
@@ -1971,10 +2041,11 @@
       };
       const lock = link ? linkLock() : { absent: '', hold: '' };
       const line = lock.absent || lock.hold;
-      const sv = serviceOf(status.node, 'mavlink');
-      const mavlinkLock = routerHold(status.node) || (routerAbsent(status.node) && sv && !sv.on ? routerAbsent(status.node) : '');
+      const hidden = noRouter();
+      const mavlinkLock = routerHold(status.node);
       draft.entries().forEach((e) => {
-        if (line && e.scope === 'link') gone(e);
+        if (hidden && mavlinkChange(e)) gone(e);
+        else if (line && e.scope === 'link') gone(e);
         else if (line && e.scope === 'camera' && routeId(e.path)) gone(e);
         else if (mavlinkLock && e.scope === 'service' && e.path === 'mavlink') gone(e);
         else if (router && e.scope === 'node' && (e.path === ROUTER_MANAGE || e.path === ROUTER_CONF)) {
@@ -1988,7 +2059,7 @@
     function lockedRow(id, label, control, extra, changed) {
       const state = el('span', { class: 'setting-state', 'aria-live': 'polite' });
       const row = el('div', { class: 'field', 'data-key': id },
-        [el('label', { for: id, text: label, title: helpOf(id) }), control].concat(extra, [state]));
+        [el('label', { for: id, text: label, title: helpOf(id) }), fieldBody([control].concat(extra, [state]))]);
       const paint = () => {
         const lock = linkLock();
         const mark = !lock.absent && !lock.hold ? fieldMarks[id] || null : null;
@@ -2075,11 +2146,11 @@
       return box;
     }
 
-    // No mavlink-router locks every control, a hand-managed file all but the switch; the editor follows the file used.
-    function routerSection() {
+    const ROUTER_FOLD = 'open.node.router-file';
+
+    // The router rows of the MAVLink section; the file rows show only while the bridge manages the file in force.
+    function routerRows() {
       const v = router;
-      const locked = !v.installed || !v.manage;
-      const lines = v.text.split('\n').length;
       const manageWait = draft.get('node', '', ROUTER_MANAGE);
       const manage = toggleInput(manageWait ? manageWait.value !== false : v.manage, { id: 'router-manage', title: helpOf('router-manage') });
       manage.disabled = routerBusy || greyed() || !v.installed;
@@ -2088,14 +2159,17 @@
       const manageRow = el('div', { class: 'field' + (manageWait ? ' changed' : '') + (manageMark ? ' refused' : ''),
         'data-key': 'router-manage' }, [
         el('label', { for: 'router-manage', text: textOf('router-manage', 'Manage router file'), title: helpOf('router-manage') }),
-        manage, manageMark ? el('span', { class: 'setting-state', 'aria-live': 'polite', text: manageMark.text }) : null]
-        .filter(Boolean));
+        fieldBody([manage,
+          manageMark ? el('span', { class: 'setting-state', 'aria-live': 'polite', text: manageMark.text }) : null])]);
+      const rows = [manageRow, foreignNotice()];
+      if (!v.installed || !v.manage) return rows;
+      const lines = v.text.split('\n').length;
       const editor0 = el('textarea', { id: 'router-text', class: 'router-text', rows: String(Math.min(40, Math.max(8, lines + 1))),
-        spellcheck: 'false', 'aria-label': 'MAVLink router file text', disabled: locked || !v.readable });
+        spellcheck: 'false', 'aria-label': 'MAVLink router file text', disabled: !v.readable });
       editor0.value = routerDraft !== null ? routerDraft : v.text;
       editor0.addEventListener('input', () => { routerDraft = editor0.value; });
       const save = el('button', { type: 'button', id: 'btn-router-save', class: 'primary',
-        text: textOf('router-save', 'Save and restart router'), disabled: routerBusy || locked || !v.readable,
+        text: textOf('router-save', 'Save and restart router'), disabled: routerBusy || !v.readable,
         title: helpOf('router-save'),
         onclick: () => {
           if (!root.confirm('Save router file and restart MAVLink router? ' +
@@ -2103,7 +2177,7 @@
           return routerCall('router', 'PUT', ROUTES.routerFile, { text: editor0.value, confirm: true });
         } });
       const restore = el('button', { type: 'button', id: 'btn-router-restore',
-        text: textOf('router-restore', 'Restore router file'), disabled: routerBusy || locked || !v.running,
+        text: textOf('router-restore', 'Restore router file'), disabled: routerBusy || !v.running,
         title: helpOf('router-restore'),
         onclick: () => {
           if (!root.confirm('Restore router file and restart MAVLink router? MAVLink camera unlinks and restarts; ' +
@@ -2111,27 +2185,38 @@
           return routerCall('router', 'POST', RESTORE_ROUTE, { confirm: true });
         } });
       const pathWait = draft.get('node', '', ROUTER_CONF);
-      const pathShown = pathWait ? String(pathWait.value || '') : v.path;
+      // An emptied field returns to the file the bridge found.
+      const pathShown = pathWait ? String(pathWait.value || v.detected) : (v.path || v.detected);
       const path = el('input', { type: 'text', id: 'router-path', value: pathShown,
         size: String(inputSize({ type: 'text', example: v.detected }, pathShown)), spellcheck: 'false',
-        disabled: routerBusy || greyed() || locked, title: helpOf('router-path') });
+        disabled: routerBusy || greyed(), title: helpOf('router-path') });
       path.addEventListener('change', () => setRouterPath(path));
       const pathMark = editor.mark(ROUTER_CONF);
       const field = el('div', { class: 'field' + (pathMark ? ' refused' : '') + (pathWait ? ' changed' : ''),
         'data-key': 'router-path' }, [
         el('label', { for: 'router-path', text: textOf('router-path', 'Router file'), title: helpOf('router-path') }),
-        path,
-        pathMark ? el('span', { class: 'setting-state', 'aria-live': 'polite', text: pathMark.text }) : null]);
-      const file = el('div', { class: 'form-grid' }, [field]);
-      // A locked router file, or one of a stopped router with no file named, is not read: the editor stays, disabled.
-      const children = [el('div', { class: 'form-grid' }, [manageRow]), foreignNotice(), file,
-        v.readable || locked || !(v.running || v.operator) ? editor0
-          : el('div', { class: 'muted', text: 'Router file not readable' }),
-        el('div', { class: 'row' }, [save, restore])].filter(Boolean);
-      return SkyUI.section({
-        page: 'node', id: 'router', title: textOf('router', 'MAVLink router'), help: helpOf('router'), open: false,
-        cls: 'panel', children: children,
-      }).node;
+        fieldBody([path,
+          pathMark ? el('span', { class: 'setting-state', 'aria-live': 'polite', text: pathMark.text }) : null])]);
+      // The file of a stopped router with no file named is not read: the editor stays, disabled.
+      const fold = el('details', { class: 'subfold router-fold', 'data-fold': 'router-file' }, [
+        el('summary', { text: textOf('router', 'Router file text'), title: helpOf('router') }),
+        el('div', { class: 'subfold-body' }, [
+          v.readable || !(v.running || v.operator) ? editor0
+            : el('div', { class: 'muted', text: 'Router file not readable' }),
+          el('div', { class: 'row' }, [save, restore])])]);
+      fold.open = !!SkyUI.load(ROUTER_FOLD, false);
+      fold.addEventListener('toggle', () => SkyUI.save(ROUTER_FOLD, !!fold.open));
+      return rows.concat([field, fold]);
+    }
+
+    // After the link rows and the MAVLink keys, and shown with the service off.
+    function addRouterRows(body) {
+      let grid = body.find((n) => n.classList && n.classList.contains('form-grid'));
+      if (!grid) {
+        grid = el('div', { class: 'form-grid' });
+        body.unshift(grid);
+      }
+      routerRows().forEach((n) => grid.appendChild(n));
     }
 
     // The switch shows the change waiting, else the state the status reports.
@@ -2149,7 +2234,7 @@
       const c = toggleInput(false, { id: id, 'data-service': name });
       const state = el('span', { class: 'setting-state', 'aria-live': 'polite' });
       const row = el('div', { class: 'field', 'data-key': id }, [
-        el('label', { for: id, text: textOf(id, a.label), title: helpOf(id) }), c, state]);
+        el('label', { for: id, text: textOf(id, a.label), title: helpOf(id) }), fieldBody([c, state])]);
       const restart = el('button', {
         type: 'button', id: 'btn-restart-' + name, class: 'primary hidden', text: textOf('service-restart-' + name, 'Restart ' + a.section + ' to apply'),
         title: helpOf('service-restart-' + name), onclick: () => restartService(name),
@@ -2160,15 +2245,14 @@
         const on = serviceShown(name);
         c.checked = on;
         c.setAttribute('aria-checked', on ? 'true' : 'false');
-        // The MAVLink switch is disabled until the router runs; without mavlink-router it still switches off.
-        const absent = name === 'mavlink' ? routerAbsent(status.node) : '';
+        // The MAVLink switch is disabled until the router runs.
         const hold = name === 'mavlink' ? routerHold(status.node) : '';
         const mark = fieldMarks[id] || null;
-        c.disabled = greyed() || !!serviceBusy[name] || !!hold || (!!absent && !sv.on);
+        c.disabled = greyed() || !!serviceBusy[name] || !!hold;
         row.classList.toggle('held', !!hold);
-        row.classList.toggle('refused', (sv.state === 'failed' && !absent) || (!!mark && !hold && !absent));
+        row.classList.toggle('refused', sv.state === 'failed' || (!!mark && !hold));
         row.classList.toggle('changed', draft.has('service', '', name));
-        state.textContent = serviceBusy[name] ? '' : (absent || (mark ? mark.text : sv.text));
+        state.textContent = serviceBusy[name] ? '' : (mark ? mark.text : sv.text);
         // A restart applies only to a service that runs and stays on.
         restart.classList.toggle('hidden', !sv.restart || !!serviceBusy[name] || !sv.on || !on);
         governed.forEach((n) => n.classList.toggle('hidden', !on));
@@ -2326,8 +2410,8 @@
         return;
       }
       hidden.forEach((h) => {
-        draft.drop('node', '', h.path);
-        editor.clearMark(h.path);
+        draft.drop(h.scope, h.camera, h.path);
+        dropMark(h);
       });
       if (!r.ok || r.message) log('apply', r);
       if (kind === 'stale') {
@@ -2373,7 +2457,9 @@
     // Every Node tab key to its default as a waiting change; services, camera link and router file keep their values.
     function resetAll() {
       if (greyed()) return;
-      const names = editor.tab().sections.filter((sec) => sec.name !== CAMERAS_AREA).map((sec) => sec.name);
+      const hidden = noRouter();
+      const names = editor.tab().sections.filter((sec) => sec.name !== CAMERAS_AREA &&
+        !(hidden && sec.name === ADAPTERS.mavlink.section)).map((sec) => sec.name);
       editor.resetAll(names, (p) => p === ROUTER_CONF || p === ROUTER_MANAGE);
     }
 
@@ -2384,31 +2470,34 @@
       const shown = branches();
       const names = tab.sections.filter((sec) => sec.name !== CAMERAS_AREA).map((sec) => sec.name);
       shown.forEach((n) => { if (names.indexOf(ADAPTERS[n].section) < 0) names.push(ADAPTERS[n].section); });
-      if (link && names.indexOf(ADAPTERS.mavlink.section) < 0) names.push(ADAPTERS.mavlink.section);
+      if ((link || router) && names.indexOf(ADAPTERS.mavlink.section) < 0) names.push(ADAPTERS.mavlink.section);
+      const hidden = noRouter();
       names.forEach((secName) => {
+        if (hidden && secName === ADAPTERS.mavlink.section) return;
         const sec = tab.sections.find((x) => x.name === secName) || { name: secName, title: secName, keys: [] };
         const branch = shown.find((n) => ADAPTERS[n].section === secName);
         const sv = branch ? serviceParts(branch) : null;
         const linkHere = !!link && secName === ADAPTERS.mavlink.section;
-        const opens = !!sv || linkHere || sec.keys.some((k) => k.basic);
+        const routerHere = !!router && secName === ADAPTERS.mavlink.section;
+        const opens = !!sv || linkHere || routerHere || sec.keys.some((k) => k.basic);
         const web = sec.keys.some((k) => k.path === 'web.port');
         const body = sec.keys.length ? editor.keysBody(sec) : [];
         if (sv) {
           const grid = body.find((n) => n.classList && n.classList.contains('form-grid'));
-          // Link rows join after this and stay shown: the router block follows the linked camera with the service off.
+          // Link and router rows join after this and stay shown with the service off: the router follows the camera.
           sv.govern(grid ? Array.from(grid.children) : []);
           if (grid) grid.insertBefore(sv.row, grid.firstChild);
           else body.push(el('div', { class: 'form-grid' }, [sv.row]));
           body.push(el('div', { class: 'row' }, [sv.restart]));
         }
         if (linkHere) addLinkRows(body);
+        if (routerHere) addRouterRows(body);
         const s = SkyUI.section({
           page: 'node', id: sec.name, title: sec.title, open: opens, cls: 'panel',
           children: body.concat(web ? webActions(tab) : []),
         });
         ui.sections.appendChild(s.node);
       });
-      if (router) ui.sections.appendChild(routerSection());
       renderBar();
       paintBusy();
     }
@@ -2428,17 +2517,20 @@
       draw();
     }
 
-    // A changed service set redraws, a router change rereads unless drafted; during an apply that waits for its reply.
+    // A changed service set or router install redraws, a router change rereads unless drafted; during an apply that waits for its reply.
     function takeStatus(body) {
-      const shown = () => branches().join(',');
+      const shown = () => branches().join(',') + '|' + noRouter();
       const routerKey = () => routerHold(status.node) + '|' + routerAbsent(status.node) + '|' +
         ((routerOf(status.node) || {}).manage === false);
       const before = shown();
       const routerBefore = routerKey();
+      const missingBefore = noRouter();
       status = Sky.normalizeStatus(body);
+      statusSeen = true;
       ui.facts.textContent = nodeFactsText(status.node);
       const waits = draft.entries().length;
-      draft.entries().filter((e) => e.scope === 'service' && !applying).forEach((e) => {
+      // Without mavlink-router a waiting MAVLink change is dropped without a log line.
+      draft.entries().filter((e) => e.scope === 'service' && !applying && !(noRouter() && mavlinkChange(e))).forEach((e) => {
         const sv = serviceOf(status.node, e.path);
         if (!sv || sv.on === e.base) return;
         draft.drop('service', '', e.path);
@@ -2448,6 +2540,13 @@
       dropLocked();
       if (shown() !== before || draft.entries().length !== waits) draw();
       else repaint();
+      // Boot reads the router and the camera link only here, once a status shows mavlink-router.
+      if (missingBefore && !noRouter()) {
+        routerDue = true;
+        if (applying) pushDue = true;
+        else loadRouter();
+        return;
+      }
       if (!router || routerDraft !== null || routerKey() === routerBefore) return;
       if (applying) pushDue = true;
       else loadRouter();
@@ -2462,7 +2561,7 @@
       stepReadback();
     }
 
-    // Rereads the node file and the camera link, and the router section unless the editor holds a draft.
+    // Rereads the node file and the camera link, and the router unless its editor holds a draft.
     async function takeFleetChange() {
       if (applying) {
         pushDue = true;
@@ -2476,7 +2575,7 @@
         draw();
         return;
       }
-      if (router || link) await loadRouter();
+      if (router || link || routerDue) await loadRouter();
       else draw();
     }
 
@@ -2485,7 +2584,7 @@
       ui.apply.addEventListener('click', apply);
       ui.discard.addEventListener('click', discard);
       ui.resetAll.addEventListener('click', resetAll);
-      load().then(loadRouter);
+      load();
       readStatus();
       // The page reads the status itself only after two periods without a pushed one.
       root.setInterval(async () => {
@@ -2557,6 +2656,15 @@
     // The head buttons of the shown camera card.
     let cardUi = null;
     const SEARCH = 'search';
+    const MAVLINK_SWITCH = switchKey('mavlink');
+    // The router install the shown camera was drawn with; a status that differs redraws it.
+    let drawnNoRouter = false;
+    // Until the first status the router state is unknown and counts as absent.
+    let statusSeen = false;
+
+    function noRouter() {
+      return !statusSeen || routerMissing(status.node);
+    }
 
     const cams = () => cameraNames(params || {});
     const shownPath = (p) => displayPath(p, cams(), schema, params);
@@ -2594,6 +2702,11 @@
 
     function pageExample(id) {
       return schema && typeof schema.examples[id] === 'string' ? schema.examples[id] : '';
+    }
+
+    // The last number of an address the bridge writes by default for a page input; null where none is served.
+    function pageHost(id) {
+      return schema && schema.hosts && has(schema.hosts, id) ? schema.hosts[id] : null;
     }
 
     // Hover help of the static page controls and their label text, from the schema's page help by control id.
@@ -2758,10 +2871,32 @@
       d.addEventListener('toggle', () => SkyUI.save(key, false), { once: true });
     }
 
+    // A refusal named by a camera alone marks every field of the camera, but its reason shows only in the panel.
+    function fieldReason(e) {
+      return !!e.path && cams().indexOf(e.path) < 0;
+    }
+
+    // The reasons of the refused values at data path dp, for the state line of its field; '' while none.
+    function fieldError(dp) {
+      return errors.filter((e) => fieldReason(e) && matches(dp, e.path)).map((e) => e.message)
+        .filter((m, i, all) => all.indexOf(m) === i).join('  ');
+    }
+
+    // Each refused value marked on its field, with its reason in the field's state line.
     function applyErrors() {
       document.querySelectorAll('.field-error').forEach((n) => n.classList.remove('field-error'));
       document.querySelectorAll('.has-error').forEach((n) => n.classList.remove('has-error'));
+      ui.cameras.querySelectorAll('.setting-state[data-error]').forEach((s) => {
+        const f = s.closest('div.field');
+        if (f) f.classList.remove('refused');
+        if (s.getAttribute('data-error') === 'own') s.remove();
+        else {
+          s.textContent = '';
+          s.removeAttribute('data-error');
+        }
+      });
       const fields = document.querySelectorAll('[data-path]');
+      const reasons = new Map();
       errors.forEach((e) => {
         if (!e.path) return;
         fields.forEach((n) => {
@@ -2769,12 +2904,27 @@
           n.classList.add('field-error');
           const f = n.closest('div.field');
           if (f) f.classList.add('has-error');
+          if (f && fieldReason(e) && ui.cameras.contains(f)) {
+            const list = reasons.get(f) || [];
+            if (list.indexOf(e.message) < 0) list.push(e.message);
+            reasons.set(f, list);
+          }
           const d = n.closest('details.section');
           if (d) {
             d.classList.add('has-error');
             openForError(d);
           }
         });
+      });
+      reasons.forEach((list, f) => {
+        const body = Array.from(f.children).find((c) => c.classList.contains('field-body')) || f;
+        let s = Array.from(body.children).find((c) => c.classList.contains('setting-state'));
+        if (!s) {
+          s = el('span', { class: 'setting-state', 'aria-live': 'polite', 'data-error': 'own' });
+          body.appendChild(s);
+        } else if (!s.hasAttribute('data-error')) s.setAttribute('data-error', '1');
+        s.textContent = list.join('  ');
+        f.classList.add('refused');
       });
     }
 
@@ -2924,8 +3074,7 @@
       const c = control(spec, dp, value !== undefined ? value : (d ? d.value : undefined), block.profile, onSet);
       c.id = c.id || newId();
       row.appendChild(el('label', { for: c.id, text: specLabel(spec), title: helpText(spec) || null }));
-      row.appendChild(c);
-      if (o.note) row.appendChild(o.note);
+      row.appendChild(fieldBody([c, o.note || null]));
       return row;
     }
 
@@ -3100,13 +3249,13 @@
       n.id = id;
       return el('div', { class: 'field' }, [
         el('label', { for: id, text: (schema && schema.labels.name) || 'Name', title: pageHelp('name') || null }),
-        n,
+        fieldBody([n]),
       ]);
     }
 
     // Forward video to: one <host>:<port> per target, stored in the camera file form.
     function sinksEditor(block, name, sname, spec) {
-      const box = el('div', { class: 'field list-editor' });
+      const box = el('div', { class: 'list-editor' });
       const base = name + '.video.streams.' + sname + '.sinks';
       const label = specLabel(spec);
       const sinks = () => {
@@ -3125,7 +3274,6 @@
       };
       const redraw = (user) => {
         box.textContent = '';
-        box.appendChild(el('label', { text: label, title: helpText(spec) || null }));
         sinks().forEach((s, i) => {
           const n = entry({ value: sinkText(s), 'data-path': base + '.' + i, 'aria-label': label + ', target ' + (i + 1) });
           n.addEventListener('change', () => {
@@ -3167,10 +3315,13 @@
             redraw(true);
           },
         })]));
-        if (user) sweepClient();
+        if (user) {
+          sweepClient();
+          syncErrors();
+        }
       };
       redraw(false);
-      return box;
+      return el('div', { class: 'field' }, [el('label', { text: label, title: helpText(spec) || null }), fieldBody([box])]);
     }
 
     // Files dropped on one zone go to its handler; the rest of the page accepts no drop.
@@ -3301,11 +3452,22 @@
       return d ? d.value : undefined;
     }
 
-    // A change of a key written through the camera waits in the draft, over the camera file's value as its base.
-    function draftWritten(name, path, value, shownNow) {
+    // The install angle of a model without a Nose mount is written by itself.
+    function angleAlone(path, set) {
+      return path === 'ai.install_angle_deg' && !!set && !reqHolds('mount:nose', set, null);
+    }
+
+    // The install angle the camera reports, null while it reports none.
+    function reportedAngle(name) {
+      const cam = statusCam(name);
+      return cam && finite(cam.install_angle_deg) ? cam.install_angle_deg : null;
+    }
+
+    // A key written through the camera drafts over the file's value; a change differs from same where given, else shownNow.
+    function draftWritten(name, path, value, shownNow, same) {
       const dp = name + '.' + path;
       delete camMarks[dp];
-      if (JSON.stringify(value) === JSON.stringify(shownNow)) draft.drop('camera', name, path);
+      if (JSON.stringify(value) === JSON.stringify(same === undefined ? shownNow : same)) draft.drop('camera', name, path);
       else {
         const own = getPath(loaded[name], path);
         draft.set('camera', name, path, value, own === undefined ? null : own, shownNow);
@@ -3345,8 +3507,11 @@
         });
       };
       const paint = () => {
-        row.classList.toggle('refused', has(camMarks, dp));
-        state.textContent = isMount ? gimbalWords(statusCam(name)) : '';
+        const err = fieldError(dp);
+        row.classList.toggle('refused', has(camMarks, dp) || !!err);
+        // The angle shown while the camera reports none is the file's or the default, not the camera's.
+        const unreported = path === 'ai.install_angle_deg' && reportedAngle(name) === null;
+        state.textContent = err || (isMount ? gimbalWords(statusCam(name)) : (unreported ? 'Not reported' : ''));
         if (isMount) {
           paintToggle();
           return;
@@ -3380,17 +3545,19 @@
           if (!r.ok || r.value === undefined) {
             draft.drop('camera', name, path);
             refuse([c], dp, r.ok ? 'empty value' : r.error, c.value);
+            if (path === 'ip') paintLive();
             return;
           }
           accept([c], dp);
-          draftWritten(name, path, r.value, inForce());
-          paint();
+          draftWritten(name, path, r.value, inForce(), angleAlone(path, set) ? reportedAngle(name) : undefined);
+          // The gateway shown follows the address drafted.
+          if (path === 'ip') paintLive();
+          else paint();
         });
       }
       row.appendChild(el('label', { for: isMount ? null : id, id: isMount ? id + '-label' : null, text: label,
         title: helpText(spec) || null }));
-      row.appendChild(c);
-      row.appendChild(state);
+      row.appendChild(fieldBody([c, state]));
       paint();
       liveParts.push(paint);
       return row;
@@ -3403,33 +3570,43 @@
       const row = el('div', { class: 'field', 'data-key': 'gateway' });
       const n = el('input', { type: 'text', id: id, 'data-path': dp });
       typed(n, { type: 'ip', example: pageExample('gateway') });
+      const ipOf = () => {
+        const d = draft.get('camera', name, 'ip');
+        if (d && known(d.value)) return String(d.value);
+        const cam = statusCam(name);
+        return (cam && cam.ip) || block.ip || '';
+      };
       const inForce = () => {
         const cam = statusCam(name);
         return cam && cam.gateway ? String(cam.gateway) : '';
       };
+      // The camera's gateway, else the bridge's default: the address drafted or in force with the served last number.
+      const shownNow = () => {
+        const host = pageHost('gateway');
+        const m = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec(String(ipOf()).trim());
+        return inForce() || (host !== null && m ? m[1] + '.' + host : '');
+      };
       const paint = () => {
-        row.classList.toggle('refused', has(camMarks, dp));
+        row.classList.toggle('refused', has(camMarks, dp) || !!fieldError(dp));
         n.disabled = cardBusy(name);
         const e = draft.get('camera', name, 'gateway');
-        if (document.activeElement !== n && !clientErrs[dp]) n.value = e ? e.value : inForce();
+        if (document.activeElement !== n && !clientErrs[dp]) n.value = e ? e.value : shownNow();
       };
       n.addEventListener('change', () => {
-        const cam = statusCam(name);
-        const ip = (cam && cam.ip) || block.ip || '';
         const typedText = n.value.trim();
-        const req = Sky.networkRequest(ip, typedText);
+        const req = Sky.networkRequest(ipOf(), typedText);
         if (typedText && req.error) {
           draft.drop('camera', name, 'gateway');
           refuse([n], dp, req.error, n.value);
           return;
         }
         accept([n], dp);
-        // An empty Gateway keeps the camera's own.
+        // An empty Gateway keeps the camera's own; the default shown is a change while the camera reports none.
         draftWritten(name, 'gateway', typedText || inForce(), inForce());
         paint();
       });
       row.appendChild(el('label', { for: id, text: pageLabel('gateway', 'Gateway'), title: pageHelp('gateway') || null }));
-      row.appendChild(n);
+      row.appendChild(fieldBody([n]));
       paint();
       liveParts.push(paint);
       return row;
@@ -3460,7 +3637,7 @@
         markDirty(name + '.transport');
       });
       return el('div', { class: 'field' }, [
-        el('label', { for: s.id, text: specLabel(tSpec), title: helpText(tSpec) || null }), s]);
+        el('label', { for: s.id, text: specLabel(tSpec), title: helpText(tSpec) || null }), fieldBody([s])]);
     }
 
     function branchSwitch(path) {
@@ -3479,14 +3656,9 @@
       return !spec || spec.default !== false;
     }
 
-    // Child frame also shows while Rangefinder frame TF publishes on a rangefinder model: it parents that frame.
-    function shownBy(spec, set, on) {
-      if (reqHolds(spec.requires, set, on)) return true;
-      if (spec.path !== 'tf.child_frame' || !set || !Sky.hasCap(set, 'cap:has_rangefinder') || !on('tf.frames.rangefinder')) {
-        return false;
-      }
-      const rest = String(spec.requires || '').split(/\s+/).filter((tok) => tok && tok.indexOf('on:tf.frames.') < 0);
-      return reqHolds(rest.join(' '), set, on);
+    // MAVLink reads off without mavlink-router: the keys it governs are hidden and their changes stay unsent.
+    function switchOn(block, path) {
+      return !(path === MAVLINK_SWITCH && noRouter()) && switchValue(block, path);
     }
 
     function switchLabel(key) {
@@ -3506,10 +3678,10 @@
       const sec = schema.sections.find((x) => x.keys.some((k) => k.path === tpl));
       if (!sec) return '';
       const spec = specFor(sec.keys.find((k) => k.path === tpl), entryOf(block.profile));
-      const on = (k) => switchValue(block, st ? k.split('<stream>').join(st[1]) : k);
+      const on = (k) => switchOn(block, st ? k.split('<stream>').join(st[1]) : k);
       if (sec.switch && sec.switch !== tpl && !on(sec.switch)) return switchLabel(sec.switch);
       const set = capsOf(schema, block.profile);
-      if (shownBy(spec, set, on)) return '';
+      if (reqHolds(spec.requires, set, on)) return '';
       const off = [];
       String(spec.requires || '').trim().split(/\s+/).filter(Boolean).forEach((tok) => {
         const alts = tok.split('|');
@@ -3807,7 +3979,7 @@
         const target = input || sw;
         return el('div', { class: 'field', 'data-key': 'ros.names.' + key }, [
           el('label', { for: target ? target.id : null, text: label, title: help || null }),
-          parts.length > 1 ? el('span', { class: 'name-pair' }, parts) : parts[0]].filter(Boolean));
+          fieldBody([parts.length > 1 ? el('span', { class: 'name-pair' }, parts) : parts[0]])]);
       };
 
       return { list: list, streamList: streamList, streamOfKey: streamOfKey, isOff: isOff, decodeGate: decodeGate,
@@ -3923,7 +4095,7 @@
     // The branch switch alone while off, else every allowed key, with stream keys grouped under the stream heading.
     function sectionRows(sec, block, name, entry) {
       const set = capsOf(schema, block.profile);
-      const on = (p) => switchValue(block, p);
+      const on = (p) => switchOn(block, p);
       const off = sec.switch && !on(sec.switch);
       const rows = [];
       const groups = {};
@@ -3949,7 +4121,13 @@
         if (streamSub(spec)) {
           if (!reqHolds(spec.requires, set, null)) return;
           streamsFor(spec, entry, block).forEach((sname) => {
-            if (!shownBy(spec, set, (p) => on(p.split('<stream>').join(sname)))) return;
+            if (!reqHolds(spec.requires, set, (p) => on(p.split('<stream>').join(sname)))) return;
+            // Each optical frame sits under Optical TF, the switch that publishes it, at its place in the key order.
+            if (streamSub(spec) === 'optical_frame') {
+              const label = cap1(sname) + ' ' + specLabel(spec).toLowerCase();
+              rows.push({ node: streamRow(Object.assign({}, spec, { label: label }), sname), basic: !!spec.basic, from: from });
+              return;
+            }
             const key = from + '/' + sname;
             if (!groups[key]) {
               groups[key] = { box: el('div', { class: 'stream', 'data-stream': sname }, [el('div', { class: 'sub', text: groupHeading(spec, sname, entry) })]), basic: false };
@@ -3963,7 +4141,7 @@
           });
           return;
         }
-        if (!shownBy(spec, set, on)) return;
+        if (!reqHolds(spec.requires, set, on)) return;
         const dp = name + '.' + spec.path;
         const linkChoice = linkChoiceOf(entry);
         if (linkChoice && spec.path === 'port') return;
@@ -4286,7 +4464,7 @@
       const field = el('input', { type: 'text', class: 'stream-url', id: id, readonly: true,
         size: String(inputSize({ type: 'str' }, '')), 'aria-label': Sky.streamText(sname) + ' stream URL' });
       const row = el('div', { class: 'field hidden', 'data-stream-url': sname, title: pageHelp('stream-url') || null },
-        [el('label', { for: id, text: pageLabel('stream-url', 'Stream URL') }), field]);
+        [el('label', { for: id, text: pageLabel('stream-url', 'Stream URL') }), fieldBody([field])]);
       const paint = () => {
         const host = root.location && root.location.hostname ? String(root.location.hostname) : '';
         const hit = Sky.relayUrlRows(statusCam(name), host).find((r) => r.name === sname);
@@ -4319,6 +4497,7 @@
       const set = capsOf(schema, block.profile);
       card.appendChild(cardUi.lines);
       sectionPlan(schema, block).forEach((sec) => {
+        if (sec.name === ADAPTERS.mavlink.section && noRouter()) return;
         let rows = sectionRows(sec, block, name, entry);
         if (sec.name === 'Camera') {
           // The name heads the camera's fields; the gateway follows an address the camera writes, then folded fields.
@@ -4429,6 +4608,7 @@
     function render() {
       ui.cameras.textContent = '';
       liveParts = [];
+      drawnNoRouter = noRouter();
       if (!params) return;
       if (cams().indexOf(selected) < 0) selected = '';
       if (!schema) {
@@ -4481,6 +4661,7 @@
       const r = await Sky.api('GET', ROUTES.status);
       if (!r.ok) return;
       status = Sky.normalizeStatus(r.body);
+      statusSeen = true;
       noteStatus(reads, seq);
       // A waiting mount or install angle whose report changed leaves the draft; one an apply sent goes with its reply.
       let dropped = false;
@@ -4497,7 +4678,7 @@
           log(shownPath(e.camera + '.' + e.path), { ok: false, message: 'change dropped - changed elsewhere to ' +
             optionName(spec, now) });
         });
-      if (dropped) render();
+      if (dropped || (noRouter() !== drawnNoRouter && !typing() && !applying)) render();
       else {
         renderList();
         paintFps();

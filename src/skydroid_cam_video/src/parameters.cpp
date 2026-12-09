@@ -192,7 +192,7 @@ NodeConfig read_parameters(ParameterSource & p, bool ros, const std::string & me
   const std::string record_dir = p.text("record_dir", "");
   const std::string record_stem = p.text("record_stem", "");
   const std::string cap_dir = p.text("record_cap_dir", "");
-  c.options.record.segment_s = parse_record_segment_s(p.integer("record_segment_s", 60));
+  c.options.record.segment_s = parse_record_segment_s(p.integer("record_segment_s", 0));
   c.options.record.format = parse_record_format(p.text("record_format", "mp4"));
   c.record_min_free_mb = parse_record_min_free_mb(p.integer("record_min_free_mb", 500));
   c.record_dir_max_mb = parse_record_dir_max_mb(p.integer("record_dir_max_mb", 0));

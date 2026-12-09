@@ -1,4 +1,4 @@
-"""The JSON handlers of the web page run over a BridgeContext; each returns ``(http_status, body)`` and never raises."""
+"""The JSON handlers of the web UI run over a BridgeContext; each returns ``(http_status, body)`` and never raises."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ CAMERA_PORT_KEYS = ('port', 'camera_port', 'top.local_port', 'mavlink.endpoint.p
 TRANSPORT_KEYS = ('transport', 'camera_transport')
 RECORDING_BOOL_KEYS = ('card', 'host')
 RECORDING_MB_KEYS = ('max_mb', 'min_free_mb')
-RECORDING_SEGMENT_RANGE = (1, 3600)
+RECORDING_SEGMENT_RANGE = (0, 3600)
 RECORDING_FORMATS = ('mp4', 'mkv')
 DEFAULT_SYSTEM_ID = 1
 # Bridge port of the autopilot link of a camera whose block names none.
@@ -115,7 +115,7 @@ CONFIRM_ACTIONS = ('network_reset', 'reboot', 'network')
 ARMED_ACTIONS = ('network_reset', 'reboot')
 WHOLE_SAVE_REFUSAL = 'config  refused - whole-document save. Change one value at a time.'
 ROUTER_NONE = 'MAVLink router not running'
-ROUTER_ABSENT = 'MAVLink router not installed'
+ROUTER_ABSENT = mavlink_router.NOT_INSTALLED
 ROUTER_STATUS_S = 1.0
 ROUTER_CONF_KEY = 'mavlink.router_conf'
 ROUTER_MANAGE_KEY = 'mavlink.router_manage'
@@ -381,8 +381,8 @@ class WebConfig:
 _WEB_DEFAULTS = WebConfig()
 # The Node tab Web section: every web key of the node file.
 WEB_KEYS = (
-    ('web.port', _WEB_DEFAULTS.port, 'TCP port of the web page'),
-    ('web.bind', _WEB_DEFAULTS.bind, 'address the web page listens on'),
+    ('web.port', _WEB_DEFAULTS.port, 'TCP port of the web UI'),
+    ('web.bind', _WEB_DEFAULTS.bind, 'address the web UI listens on'),
     ('web.mjpeg_fps', _WEB_DEFAULTS.mjpeg_fps, 'preview frame rate cap, frames per second'),
     ('web.mjpeg_quality', _WEB_DEFAULTS.mjpeg_quality, 'preview JPEG quality'),
 )
@@ -962,7 +962,7 @@ def _validate_settings(block: dict, profile, errs: _Errors, p: str) -> None:
         errs.add(p + 'settings', f'{settings!r} is not a mapping')
         return
     for _, key, value in settings_items(settings):
-        if key in DROPPED_SETTINGS:
+        if key in DROPPED_SETTINGS or key in getattr(profile, 'retired_settings', ()):
             continue
         sp = f'{p}settings.{key}'
         setting = profile.settings.get(key)
@@ -1023,12 +1023,6 @@ def _validate_ros_names(name: str, block: dict, profile, errs: _Errors) -> None:
     if ros_naming.namespace_refusal(ns):
         errs.add(p + 'ros.namespace', f'Namespace {_value_text(ns)} is not a ROS namespace. Start with /; '
                                       f'{ROS_NAME_WAY[0].lower()}{ROS_NAME_WAY[1:]}')
-    prefix = get_path(block, 'ros.param_prefix', None)
-    if ros_naming.param_prefix_refusal(prefix):
-        errs.add(p + 'ros.param_prefix', f'Parameter prefix {_value_text(prefix)} invalid. '
-                                         'Start with a letter; use letters, digits and _')
-    elif prefix in RESERVED_NAMES:
-        errs.add(p + 'ros.param_prefix', f'Parameter prefix {prefix} is reserved')
     raw = get_path(block, 'ros.names', None)
     if raw is not None and not isinstance(raw, Mapping):
         errs.add(p + 'ros.names', f'{jsonable_text(raw)} is not a mapping of default names to names')
@@ -1097,25 +1091,15 @@ def _ros_clash_error(names: 'ros_naming.Names', other: str, c: 'ros_naming.Clash
 
 
 def _validate_ros_fleet(cameras: Mapping, profiles: Mapping, errs: _Errors) -> None:
-    """Refuses a parameter prefix or a published frame another camera uses, ROS on or off, and a namespace or a full
-    name another active camera holds while the camera is active."""
-    prefixes: dict = {}
+    """Refuses a published frame another camera uses, ROS on or off, and a namespace or a full name another active
+    camera holds while the camera is active."""
     held: list = []
     frames: dict = {}
     for name, block in cameras.items():
         profile = _lookup_profile(block.get('profile'), profiles)
-        prefix_ok = not ros_naming.param_prefix_refusal(get_path(block, 'ros.param_prefix', None))
-        names_ok = ros_names_ok(block)
-        if not (prefix_ok or names_ok):
+        if not ros_names_ok(block):
             continue
         names = ros_naming.Names(block, name, profile)
-        if prefix_ok:
-            prefix = names.param_prefix
-            other = prefixes.setdefault(prefix, name)
-            if other != name:
-                errs.add(f'{name}.ros.param_prefix', f'Parameter prefix {prefix} used by {other}')
-        if not names_ok:
-            continue
         found = [(other, c) for other, theirs in held for c in [ros_naming.clash(names, theirs)] if c]
         # A namespace clash with any camera before it is the refusal, ahead of a name clash.
         found = next((f for f in found if f[1].kind in ros_naming.NAMESPACE_CLASHES), found[0] if found else None)
@@ -1606,6 +1590,23 @@ def _act_mount(cam, body):
             'gimbal_state': state.get('gimbal_state', ''), 'gimbal_state_left_s': state.get('gimbal_state_left_s')}
 
 
+def _act_install_angle(cam, body, profile=None):
+    """The install angle of a model without a Nose mount; the reply is the angle the camera reads back."""
+    if profile is not None and not angle_alone(profile):
+        raise _Refused(f'refused - Install angle goes with the Nose mount on {model_label(profile)}. '
+                       'Use the mount action.' if has_install_angle(profile)
+                       else f'refused - Install angle absent on {model_label(profile)}. '
+                            'Send it to a camera that has Install angle.')
+    try:
+        angle = cam.set_install_angle(_num(body, 'install_angle_deg'))
+    except Exception as e:
+        # No reply or another value from the camera: the AI channel's line without its subject is the refusal.
+        if any(c.__name__ == 'AiCommandError' for c in type(e).__mro__):
+            raise _Refused(str(e).split('  ', 1)[-1]) from e
+        raise
+    return float(angle) if _is_number(angle) else None
+
+
 def _act_ranging(cam, body):
     """The rangefinder reads every 500 ms while on; the reply is the switch state the camera accepted."""
     return 'on' if cam.set_ranging(_boolean(body, 'on')) else 'off'
@@ -1653,7 +1654,7 @@ def _state_of(cam) -> Optional[dict]:
 
 
 # Actions that take the profile in force as a third argument.
-PROFILE_ACTIONS = ('capture', 'record', 'setting', 'palette')
+PROFILE_ACTIONS = ('capture', 'record', 'setting', 'palette', 'install_angle')
 ACTIONS: dict = {
     'rate': _act_rate,
     'angle': _act_angle,
@@ -1676,6 +1677,7 @@ ACTIONS: dict = {
     'network': _act_network,
     'reboot': lambda cam, body: cam.reboot(),
     'mount': _act_mount,
+    'install_angle': _act_install_angle,
     'calibrate': lambda cam, body: cam.calibrate(_text(body, 'kind')),
     'vignetting': lambda cam, body: cam.correct_vignetting(),
     # The camera's recording.card and recording.host: applied by the bridge and written to the camera file.
@@ -1740,7 +1742,7 @@ def first_line(what: str, e: Exception) -> str:
 
 
 # Node tab sections by key head, in page order.
-NODE_SECTIONS = (('ROS', ('ros',)), ('Media', ('recording',)), ('MAVLink', ('mavlink',)), ('Web page', ('web',)))
+NODE_SECTIONS = (('ROS', ('ros',)), ('Media', ('recording',)), ('MAVLink', ('mavlink',)), ('Web UI', ('web',)))
 # The Cameras area of the configuration page contains the camera list and the search keys.
 CAMERAS_AREA = 'Cameras'
 CAMERAS_AREA_HEADS = ('cameras', 'discovery')
@@ -2301,6 +2303,7 @@ class WebApi:
         self._save_lock = threading.RLock()
         self._router_lock = threading.Lock()
         self._router_cache: Optional[tuple] = None
+        self._router_probe: Optional[tuple] = None
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=ACTION_WORKERS,
                                                            thread_name_prefix='web-action')
         self._free_workers = threading.BoundedSemaphore(ACTION_WORKERS)
@@ -2425,6 +2428,12 @@ class WebApi:
                 node['mavlink_router'] = {'running': bool(router.get('running')), 'installed': router_present(router),
                                           'text': router_text(router), 'manage': router_managed(router),
                                           'foreign': router_foreign(router), 'warning': router_warning(router, linked)}
+            elif self._router_present(None):
+                # No running field: the web UI neither greys nor hides the MAVLink controls.
+                node['mavlink_router'] = {'installed': True}
+            else:
+                node['mavlink_router'] = {'running': False, 'installed': False, 'text': ROUTER_ABSENT, 'manage': True,
+                                          'foreign': [], 'warning': ''}
             reply = jsonable({'ok': True, 'node': node, 'cameras': cams})
             self._status_error = None
             return 200, reply
@@ -2640,7 +2649,7 @@ class WebApi:
         return 200, jsonable(dict(body, ok=True))
 
     def _node_keys(self) -> list:
-        return _ordered(_camera_and_node_keys(_key_facts())[0])
+        return _ordered(_camera_and_node_keys(_with_definition_host(_key_facts()))[0])
 
     def _config_error(self, e: Exception) -> tuple:
         return 500, {'ok': False, 'message': f'config  {e}. Check {getattr(self.context, "config_path", "")}.'}
@@ -2684,7 +2693,7 @@ class WebApi:
                               'running': self._web_running()})
 
     def _web_running(self) -> dict:
-        """The web page values this page process runs with, by node key path; a file value that differs is pending."""
+        """The web UI values this page process runs with, by node key path; a file value that differs is pending."""
         c = self.config
         return {'web.port': c.port, 'web.bind': c.bind, 'web.mjpeg_fps': c.mjpeg_fps,
                 'web.mjpeg_quality': c.mjpeg_quality}
@@ -2865,6 +2874,10 @@ class WebApi:
         if parts[:2] == ['video', 'streams'] and len(parts) > 2:
             parts[2] = STREAM_PLACEHOLDER
         spec = specs.get('.'.join(parts))
+        if path == 'ai.install_angle_deg' and value is not None:
+            sent = self._put_install_angle(name, value, spec)
+            if sent is not None:
+                return sent
         with self._save_lock:
             try:
                 cameras = self._fleet_cameras()
@@ -2913,6 +2926,28 @@ class WebApi:
         pending = self._restart_pending(saved_doc)
         self._written()
         return 200, jsonable({'ok': True, 'camera': name, 'path': path, 'value': saved, 'restart_pending': pending})
+
+    def _put_install_angle(self, name: str, value, spec) -> Optional[tuple]:
+        """The reply of an install angle written through a camera without a Nose mount; None on any other model."""
+        h = self._handle(name)
+        block = self._cameras_or_none().get(name) or {}
+        profile = effective_profile(h) if h is not None else _lookup_profile(block.get('profile'), self._profiles())
+        if profile is None or not angle_alone(profile):
+            return None
+        previous = get_path(block, 'ai.install_angle_deg', None)
+        refusal = node_value_refusal(spec or {}, value)
+        refusal = refusal or angle_fraction_refusal(value)
+        why = refusal_text(refusal) if refusal is not None else self._camera_link_refusal(name, h)
+        if why:
+            return 422 if refusal is not None else 409, jsonable(
+                {'ok': False, 'camera': name, 'path': 'ai.install_angle_deg', 'value': previous, 'message': why})
+        code, reply = self.action(name, 'install_angle', {'install_angle_deg': value})
+        if code != 200:
+            return code, jsonable({'ok': False, 'camera': name, 'path': 'ai.install_angle_deg', 'value': previous,
+                                   'message': reply.get('message')})
+        self._written()
+        return 200, jsonable({'ok': True, 'camera': name, 'path': 'ai.install_angle_deg', 'value': reply.get('result'),
+                              'restart_pending': self._restart_pending()})
 
     def _rename_camera(self, name: str, value) -> tuple:
         """Renames camera name in its camera file; the file keeps its address and port."""
@@ -3200,7 +3235,9 @@ class WebApi:
         except BadRequest as e:
             return 400, {'ok': False, 'message': f'{what}  {e}'}
         except _Refused as e:
-            return 409, {'ok': False, 'message': str(e)}
+            # A refusal without its subject takes the action's.
+            text = str(e)
+            return 409, {'ok': False, 'message': text if '  ' in text else f'{what}  {text}'}
         except Exception as e:
             status, text = failure_reply(what, e)
             return status, {'ok': False, 'message': text}
@@ -3359,7 +3396,7 @@ class WebApi:
             detail = ' '.join(f'{v}' for v in result)
         else:
             detail = f'{result}'
-        if action in ('ranging', 'zoom', 'lens'):
+        if action in ('ranging', 'zoom', 'lens', 'install_angle'):
             detail = ''
         elif action in ('record', 'capture'):
             # Only a target refusal is logged; the buttons and the Capture readouts show the rest.
@@ -4900,7 +4937,7 @@ class WebApi:
         return self._host_call('network', 'network_set', action, profile, remote=remote, armed=self._armed_any())
 
     def web_apply(self, body, remote=None) -> tuple:
-        """Applies the node file's web page address and port to the web page listener."""
+        """Applies the node file's web UI address and port to the web UI listener."""
         try:
             params = self._node_view()
         except Exception as e:
@@ -5229,15 +5266,35 @@ class WebApi:
         if hasattr(router, 'manage'):
             router.manage = router_manage(node)
 
+    def _router_present(self, state: Optional[Mapping]) -> bool:
+        """router_present of a router status; without one, whether this host has a mavlink-routerd program, process or
+        mavlink-router.service unit file, probed at most once per ROUTER_STATUS_S."""
+        if state is not None:
+            return router_present(state)
+        now = time.monotonic()
+        with self._router_lock:
+            probe = self._router_probe
+            if probe is not None and now - probe[0] < ROUTER_STATUS_S:
+                return probe[1]
+        found = mavlink_router.installed()
+        with self._router_lock:
+            self._router_probe = (now, found)
+        return found
+
+    @staticmethod
+    def _router_absent(what: str) -> tuple:
+        head = f'{what}  refused' if what else 'refused'
+        return 409, {'ok': False, 'message': f'{head} - {ROUTER_ABSENT}. {mavlink_router.INSTALL_FIX}'}
+
     def _router_held(self, what: str, then: str, hand: bool = True) -> Optional[tuple]:
-        """409 while no mavlink-router is installed or, with hand, while the router file is managed by hand, its way
-        out ending in then; None otherwise or when no router can be read."""
+        """409 while no mavlink-router is installed or, with hand, while the router file is managed by hand, the
+        latter's way out ending in then; None otherwise or when no router can be read on a host with mavlink-router."""
         state = self._router_state(fresh=True)
+        if not self._router_present(state):
+            return self._router_absent(what)
         if state is None:
             return None
         head = f'{what}  refused' if what else 'refused'
-        if not router_present(state):
-            return 409, {'ok': False, 'message': f'{head} - {ROUTER_ABSENT}. Install mavlink-router, then {then}.'}
         if hand and not router_managed(state):
             return 409, {'ok': False, 'message': f'{head} - {mavlink_router.HAND_MANAGED}. Switch '
                                                  f'{mavlink_router.MANAGE_LABEL} on, then {then}.'}
@@ -5297,7 +5354,10 @@ class WebApi:
                 self._router_cache = None
 
     def router_status(self) -> tuple:
-        return self._router_reply(self._router_state(fresh=True))
+        state = self._router_state(fresh=True)
+        if not self._router_present(state):
+            return self._router_absent('router')
+        return self._router_reply(state)
 
     def router_file(self) -> tuple:
         held = self._router_held('router', 'read the router file')
@@ -5384,13 +5444,12 @@ class WebApi:
         return 200, jsonable(dict(out, ok=True, message=''))
 
     def _mavlink_refusal(self, what: str, then: str = 'switch MAVLink on') -> Optional[tuple]:
-        """409 while no MAVLink router is installed or none runs, its way out ending in then; None while one runs or
-        none can be read."""
+        """409 while no MAVLink router is installed or none runs, the latter's way out ending in then; None while one
+        runs or none can be read on a host with mavlink-router."""
         state = self._router_state()
+        if not self._router_present(state):
+            return self._router_absent(what)
         text = router_text(state) if state is not None else ''
-        if text == ROUTER_ABSENT:
-            return 409, {'ok': False, 'message': f'{what}  refused - {ROUTER_ABSENT}. Install mavlink-router, then '
-                                                 f'{then}.'}
         if text:
             return 409, {'ok': False, 'message': f'{what}  refused - MAVLink router not running. Start '
                                                  f'mavlink-router, then {then}.'}
@@ -5398,7 +5457,13 @@ class WebApi:
 
     # The camera linked to MAVLink, one at a time, set on the Node tab.
 
-    def mavlink_link(self, message: str = '') -> tuple:
+    def mavlink_link(self) -> tuple:
+        """GET /api/mavlink: the link reply, 409 while no mavlink-router is installed."""
+        if not self._router_present(self._router_state()):
+            return self._router_absent('mavlink')
+        return self._link_reply()
+
+    def _link_reply(self, message: str = '') -> tuple:
         """The linked camera or None, the cameras to select from, the listening port and component ids of every
         camera, the values each takes, and whether the bridge manages the router file."""
         try:
@@ -5466,7 +5531,7 @@ class WebApi:
         text = f'mavlink  {want} linked' if want else 'mavlink  no camera linked'
         if moved and not notes:
             text += f', {" and ".join(moved)} restarted'
-        status, reply = self.mavlink_link('. '.join([text] + notes))
+        status, reply = self._link_reply('. '.join([text] + notes))
         return status, dict(reply, restart_pending=self._restart_pending())
 
     def _route_refusal(self, block, name: str, path: str, value, previous, linked: bool,
@@ -5732,11 +5797,15 @@ class WebApi:
             profile = effective_profile(h) if h is not None else _lookup_profile(block.get('profile'), profiles)
             caps = _capabilities(profile) if profile is not None else {}
             mounts = tuple(camera_mod.mount_choices(profile)) if profile is not None else ()
+            alone = profile is not None and angle_alone(profile)
             through = {'ip': bool(caps.get('can_change_address')), 'gateway': bool(caps.get('can_change_address')),
-                       'gimbal.mount': bool(mounts), 'ai.install_angle_deg': 'nose' in mounts}
+                       'gimbal.mount': bool(mounts), 'ai.install_angle_deg': 'nose' in mounts or alone}
             title = self._camera_title(cam, block)
             for path, value in values.items():
                 previous = self._in_force(cam, block, path) if path != 'gateway' else None
+                if alone and path == 'ai.install_angle_deg':
+                    # The camera's own angle: the file's or the default shown is a change while it reports none.
+                    previous = _reported_angle(h)
                 # A value equal to the one in force is no change: nothing writes or restarts for it.
                 if path != 'gateway' and _same_value(normal_value(path, value), previous):
                     continue
@@ -5751,11 +5820,12 @@ class WebApi:
                     plan.change('camera', path, f'{title} {NETWORK_LABELS[path]}', previous, value, cam)
                     continue
                 if path in ('gimbal.mount', 'ai.install_angle_deg') and through[path]:
-                    body = plan.mount.setdefault(cam, {})
-                    if path == 'gimbal.mount':
-                        body['mode'] = value
+                    if alone and path == 'ai.install_angle_deg':
+                        plan.angle[cam] = value
+                    elif path == 'gimbal.mount':
+                        plan.mount.setdefault(cam, {})['mode'] = value
                     else:
-                        body.update(mode='nose', install_angle_deg=value)
+                        plan.mount.setdefault(cam, {}).update(mode='nose', install_angle_deg=value)
                     put_parts(after, tuple(path.split('.')), value)
                     plan.change('camera', path, f'{title} {camera_key_label(path)}', previous, value, cam)
                     continue
@@ -5871,7 +5941,7 @@ class WebApi:
                 if why:
                     return f'refused - {why.rstrip(".")}.' if '. ' in why else f'refused - {why}. Choose a mount.'
             else:
-                refusal = node_value_refusal(specs.get(path) or {}, value)
+                refusal = node_value_refusal(specs.get(path) or {}, value) or angle_fraction_refusal(value)
                 if refusal or value is None:
                     return refusal_text(refusal or (f'{value!r} not a number', ''))
             return self._camera_link_refusal(cam, h)
@@ -5903,7 +5973,8 @@ class WebApi:
                                               'camera, apply, then rename the other.', old)
         if any(e['scope'] == 'camera' and e['path'] == 'name' for e in plan.errors):
             return
-        changed = set(plan.files) | set(plan.network) | set(plan.mount) | {n for n, _ in plan.link_writes}
+        changed = set(plan.files) | set(plan.network) | set(plan.mount) | set(plan.angle) | \
+            {n for n, _ in plan.link_writes}
         if not changed:
             return
         to_final = {f'{old}.': f'{new}.' for old, new in finals.items()}
@@ -6050,7 +6121,7 @@ class WebApi:
         if plan.web == 'move':
             say('web_move', f'This page reloads at {self._web_url(st, plan, "", "")}.')
         elif plan.web == 'restart':
-            say('web_restart', 'The web page restarts and this page reloads.')
+            say('web_restart', 'The web UI restarts and this page reloads.')
         if plan.bridge:
             say('bridge', 'Search at start applies at the next skydroid_bridge.service start.')
 
@@ -6071,7 +6142,7 @@ class WebApi:
         return f'ROS restarts: topics return on domain {domain}{", host only" if local else ""}.'
 
     def _web_url(self, st, plan, host: str, page: str) -> str:
-        """The address the page reloads at once the listener moves: the web page address, else the host the page was
+        """The address the page reloads at once the listener moves: the web UI address, else the host the page was
         opened at."""
         node = self._node_after(st, plan)
         bind = str(get_path(node, 'web.bind', '') or _WEB_DEFAULTS.bind or '')
@@ -6108,6 +6179,12 @@ class WebApi:
                     path = 'gimbal.mount' if 'install_angle_deg' not in body else 'ai.install_angle_deg'
                     raise ApplyFailed(code, without_subject(reply.get('message')), 'camera', path, cam)
                 applied += plan.changes_of('camera', cam, ('gimbal.mount', 'ai.install_angle_deg'))
+            for cam, deg in plan.angle.items():
+                code, reply = self.action(cam, 'install_angle', {'install_angle_deg': deg})
+                if code != 200:
+                    raise ApplyFailed(code, without_subject(reply.get('message')), 'camera', 'ai.install_angle_deg',
+                                      cam)
+                applied += plan.changes_of('camera', cam, ('ai.install_angle_deg',))
             media = getattr(self.context, 'set_media_folder', None)
             by_media = callable(media) and plan.node.get('recording.folder') is not None
             node = {p: v for p, v in plan.node.items() if not (by_media and p == 'recording.folder')}
@@ -6251,7 +6328,7 @@ APPLY_BODY = ('apply  body is not {node, services, link, cameras, base, confirm}
               'values in force.')
 # The changes the confirm text lists by name; the rest are counted.
 APPLY_LISTED = 6
-# The page reloads this long after an apply that restarts the web page.
+# The page reloads this long after an apply that restarts the web UI.
 WEB_RELOAD_S = 2.0
 # Two forward periods of up to 2 s each (4 s), one status period of 0.5 s and 0.5 s of margin.
 AUTOPILOT_LINK_S = 5.0
@@ -6341,6 +6418,8 @@ class ApplyPlan:
         self.files: dict = {}
         self.network: dict = {}
         self.mount: dict = {}
+        # Install angle of a model without a Nose mount, by camera.
+        self.angle: dict = {}
         self.renamed: dict = {}
         self.kinds: dict = {}
         self.adapters: list = []
@@ -6615,7 +6694,6 @@ def follow_row(name: str, state: Mapping, model: str = '', profile: str = '') ->
 
 def keep_mount(block: dict, held: dict, profile=None) -> None:
     """block with held's mount keys, or without them where held has none or profile does not offer them."""
-    from . import camera as camera_mod
     for path in MOUNT_KEYS:
         value = get_path(held, path)
         if value is _MISSING:
@@ -6626,7 +6704,7 @@ def keep_mount(block: dict, held: dict, profile=None) -> None:
         return
     if mount_error(get_path(block, 'gimbal.mount', None), profile):
         _pop_pruned(block, 'gimbal.mount')
-    if 'nose' not in camera_mod.mount_choices(profile):
+    if not has_install_angle(profile):
         _pop_pruned(block, 'ai.install_angle_deg')
 
 
@@ -6709,7 +6787,7 @@ def _gates(profile) -> tuple:
         ('thermal', bool(caps.get('has_thermal'))),
         ('capture', 'CAP' in supports),
         ('media', 'card' in record_select_of(profile)),
-        ('ai.install_angle_deg', 'nose' in mounts),
+        ('ai.install_angle_deg', has_install_angle(profile)),
         ('gimbal.mount', bool(mounts)),
     )
 
@@ -6978,11 +7056,11 @@ KEY_ORDER = (
     'profile', 'ip', 'transport', 'camera_transport', 'port', 'camera_port',
     'top.header_fallback', 'top.local_port',
     'zoom.continuous_hz', 'zoom.cmd_timeout_s', 'rangefinder.enabled', 'gimbal.mount', 'ai.install_angle_deg',
-    'ros.enabled', 'ros.namespace', 'ros.param_prefix', 'tf.base_frame', 'tf.world_frame', 'tf.max_age_s',
-    'tf.frames.child', 'tf.frames.optical', 'tf.frames.rangefinder', 'tf.parent_frame', 'tf.child_frame',
-    'tf.rangefinder_frame', 'ros.names', 'ros.off',
+    'ros.enabled', 'ros.namespace', 'tf.base_frame', 'tf.world_frame', 'tf.max_age_s',
+    'tf.frames.child', 'tf.parent_frame', 'tf.child_frame', 'tf.frames.rangefinder', 'tf.rangefinder_frame',
+    'tf.frames.optical', 'video.streams.<stream>.optical_frame', 'ros.names', 'ros.off',
     'video.streams.<stream>.raw', 'video.streams.<stream>.compressed', 'video.streams.<stream>.packets',
-    'video.streams.<stream>.max_fps', 'video.streams.<stream>.optical_frame', 'video.streams.<stream>.calibration',
+    'video.streams.<stream>.max_fps', 'video.streams.<stream>.calibration',
     'video.reliable', 'video.output_encoding', 'gimbal.track.min_horiz_m', 'state.position_hold_s',
     'mavlink.enabled', 'mavlink.endpoint.port', 'mavlink.camera_component_id', 'mavlink.gimbal_component_id',
     'gimbal.follow.time_constant_s', 'gimbal.follow.deadband_deg', 'gimbal.rate_zoom_scaled',
@@ -7045,10 +7123,7 @@ _KEY_REQUIRES = (
     ('state.position_hold_s', 'cap:can_track on:ros'),
     ('ros.enabled', ''), ('ros', 'on:ros'), ('tf.frames.optical', 'stream on:ros'),
     ('tf.frames.rangefinder', 'cap:has_rangefinder on:ros'),
-    # A frame field hides with the TF switch that publishes it; the child frame also parents the optical frames.
-    ('tf.rangefinder_frame', 'cap:has_rangefinder on:ros on:tf.frames.rangefinder'),
-    ('tf.parent_frame', 'on:ros on:tf.frames.child'),
-    ('tf.child_frame', 'on:ros on:tf.frames.child|on:tf.frames.optical'),
+    ('tf.rangefinder_frame', 'cap:has_rangefinder on:ros'),
     ('tf', 'on:ros'),
     ('video.reliable', 'stream on:ros'), ('video.output_encoding', 'stream on:ros'),
     ('video.streams.<stream>.raw', 'stream on:ros'), ('video.streams.<stream>.compressed', 'stream on:ros'),
@@ -7056,13 +7131,13 @@ _KEY_REQUIRES = (
     ('video.streams.<stream>.max_fps',
      'stream on:ros on:video.streams.<stream>.raw|on:video.streams.<stream>.compressed'),
     ('video.streams.<stream>.calibration', 'stream on:ros'),
-    ('video.streams.<stream>.optical_frame', 'on:ros on:tf.frames.optical'),
+    ('video.streams.<stream>.optical_frame', 'on:ros'),
     ('video.streams.<stream>.sinks', 'stream on:video.streams.<stream>.forward'),
     ('video.streams.<stream>.forward', 'stream'),
     ('video.rtsp_transport', 'stream'), ('video.latency_ms', 'stream'),
 )
 # Keys written through the camera on the models the condition names: the page posts the camera action, never the key.
-CAMERA_WRITE = {'ip': 'cap:can_change_address', 'gimbal.mount': 'mount', 'ai.install_angle_deg': 'mount:nose'}
+CAMERA_WRITE = {'ip': 'cap:can_change_address', 'gimbal.mount': 'mount', 'ai.install_angle_deg': 'ai:install_angle'}
 # Common keys: a configuration or Node tab section containing one opens by default.
 _BASIC_CAMERA = frozenset(('profile', 'ip', 'transport', 'camera_transport', 'gimbal.mount', 'ai.install_angle_deg',
                            'ros.enabled', 'tf.base_frame', 'tf.parent_frame', 'tf.child_frame',
@@ -7127,11 +7202,11 @@ CAMERA_LABELS = {
     'top.local_port': 'Bridge port for camera commands',
     'zoom.continuous_hz': 'Zoom speed', 'zoom.cmd_timeout_s': 'Zoom command timeout',
     'rangefinder.enabled': 'Rangefinder',
-    'ros.enabled': 'ROS topics and services', 'tf.base_frame': 'Vehicle body frame', 'tf.parent_frame': 'Parent frame',
-    'tf.child_frame': 'Child frame', 'tf.frames.child': 'Child frame TF', 'tf.frames.optical': 'Optical frames TF',
-    'tf.frames.rangefinder': 'Rangefinder frame TF', 'tf.world_frame': 'World frame',
-    'tf.max_age_s': 'Oldest TF accepted', 'ros.namespace': 'Namespace', 'ros.names': 'Topic and service names',
-    'ros.param_prefix': 'Parameter prefix', 'ros.off': 'Names switched off',
+    'ros.enabled': 'ROS topics and services', 'tf.base_frame': 'Vehicle body frame', 'tf.parent_frame': 'Mount frame',
+    'tf.child_frame': 'Camera frame', 'tf.frames.child': 'Camera TF', 'tf.frames.optical': 'Optical TF',
+    'tf.frames.rangefinder': 'Rangefinder TF', 'tf.world_frame': 'World frame',
+    'tf.max_age_s': 'TF stale timeout', 'ros.namespace': 'Namespace', 'ros.names': 'Topic and service names',
+    'ros.off': 'Names switched off',
     'tf.rangefinder_frame': 'Rangefinder frame', 'video.streams.<stream>.optical_frame': 'Optical frame',
     'video.streams.<stream>.raw': 'Raw images', 'video.streams.<stream>.compressed': 'Compressed images',
     'video.streams.<stream>.packets': 'Foxglove compressed video',
@@ -7159,7 +7234,7 @@ NODE_LABELS = {
     'mavlink.camera_definition.host': 'Camera definition address',
     'discovery.enabled': 'Search at start', 'discovery.subnets': 'Subnets searched',
     'discovery.timeout_s': 'Search timeout', 'discovery.name_prefix': 'Name prefix of found cameras',
-    'control_plane.path': 'Control socket path', 'web.port': 'Web page port', 'web.bind': 'Web page address',
+    'control_plane.path': 'Control socket path', 'web.port': 'Web UI port', 'web.bind': 'Web UI address',
     'web.mjpeg_fps': 'Preview frame rate', 'web.mjpeg_quality': 'Preview quality',
     'recording.folder': 'Media folder',
     'recording.max_mb': 'Folder size cap', 'recording.segment_s': 'Video file length',
@@ -7214,7 +7289,7 @@ NODE_HELP = {
     'web.mjpeg_quality': 'Higher uses more bandwidth.',
     'recording.folder': 'One subfolder per camera.',
     'recording.max_mb': '0: no cap.',
-    'recording.segment_s': '',
+    'recording.segment_s': '0: no split.',
     'recording.format': 'MP4 plays widely; MKV is readable after a power cut.',
     'recording.min_free_mb': 'Saving stops below this.',
 }
@@ -7226,7 +7301,7 @@ PLAIN_HELP = {
     'camera_transport': '',
     'port': '',
     'camera_port': '',
-    'top.header_fallback': '',
+    'top.header_fallback': 'Resends a refused or unanswered command once in the other header case.',
     'top.local_port': 'For a camera replying to one port; empty: any.',
     'zoom.continuous_hz': '',
     'zoom.cmd_timeout_s': '',
@@ -7235,14 +7310,13 @@ PLAIN_HELP = {
     'tf.base_frame': 'Empty: no vehicle attitude or position.',
     'tf.parent_frame': 'Gimbal base frame; axes along the body.',
     'tf.child_frame': 'Turns with the gimbal.',
-    'tf.frames.child': '',
-    'tf.frames.optical': '',
-    'tf.frames.rangefinder': '',
+    'tf.frames.child': 'Publishes Mount frame to Camera frame.',
+    'tf.frames.optical': 'Publishes Camera frame to each optical frame.',
+    'tf.frames.rangefinder': 'Publishes Camera frame to Rangefinder frame.',
     'tf.world_frame': '',
-    'tf.max_age_s': 'Older pauses point tracking.',
+    'tf.max_age_s': 'An older vehicle pose pauses point tracking and stops earth-frame yaw and heading follow.',
     'ros.namespace': '',
     'ros.names': 'Leading / gives a full name.',
-    'ros.param_prefix': '',
     'ros.off': '',
     'tf.rangefinder_frame': '',
     'video.streams.<stream>.optical_frame': '',
@@ -7434,7 +7508,7 @@ CONTROL_TEXTS = (
     ('discard', 'Discard changes', ''),
     ('reset-all', 'Reset all', ''),
     ('reset-defaults', 'Reset to defaults', ''),
-    ('router', 'MAVLink router', ''),
+    ('router', 'Router file text', ''),
     ('mavlink-camera', 'Camera', ''),
     ('mavlink-port', CAMERA_LABELS['mavlink.endpoint.port'], PLAIN_HELP['mavlink.endpoint.port']),
     ('mavlink-camera-id', CAMERA_LABELS['mavlink.camera_component_id'], PLAIN_HELP['mavlink.camera_component_id']),
@@ -7448,8 +7522,8 @@ CONTROL_TEXTS = (
     ('service-mavlink', 'MAVLink service', ''),
     ('service-restart-ros', 'Restart ROS to apply', ''),
     ('service-restart-mavlink', 'Restart MAVLink to apply', ''),
-    ('web-apply', 'Apply web page address', ''),
-    ('web-restart', 'Restart web page to apply', ''),
+    ('web-apply', 'Apply web UI address', ''),
+    ('web-restart', 'Restart web UI to apply', ''),
     ('camera-list', 'Cameras', ''),
     ('btn-add-open', 'Add camera', ''),
     ('add-name', 'Name', PAGE_HELP['name']),
@@ -7477,7 +7551,7 @@ CONTROL_TEXTS = (
 CONTROL_INPUTS = {
     'add-name': {'type': 'name', 'example': 'nose_cam'},
     'add-ip': {'type': 'ipv4', 'example': '192.168.144.25'},
-    'gateway': {'type': 'ipv4', 'example': '192.168.144.1'},
+    'gateway': {'type': 'ipv4', 'example': '192.168.144.1', 'host': address_change.GATEWAY_HOST},
     'profile-name': {'type': 'text', 'example': 'survey day'},
     'angle-yaw': {'type': 'float', 'example': '-30'},
     'angle-pitch': {'type': 'float', 'example': '-30'},
@@ -7487,8 +7561,7 @@ EXAMPLES = {
     'ip': '192.168.144.25', 'port': '5000', 'camera_port': '8100',
     'zoom.continuous_hz': '10', 'zoom.cmd_timeout_s': '1.0',
     'tf.base_frame': 'uav/base_link', 'tf.parent_frame': 'gimbal_mount', 'tf.child_frame': 'nose_cam_link',
-    'tf.world_frame': 'map', 'tf.max_age_s': '0.5', 'ros.namespace': '/uav/front_camera',
-    'ros.param_prefix': 'front_camera',
+    'tf.world_frame': 'odom', 'tf.max_age_s': '0.5', 'ros.namespace': '/uav/front_camera',
     'tf.rangefinder_frame': 'nose_rangefinder', 'video.streams.<stream>.optical_frame': 'nose_cam_optical',
     'video.streams.<stream>.max_fps': '10', 'gimbal.track.min_horiz_m': '5', 'state.position_hold_s': '10',
     'mavlink.endpoint.port': '14582', 'gimbal.follow.time_constant_s': '0.5',
@@ -7694,7 +7767,6 @@ def _key_facts() -> dict:
         # A prefill is the value an empty key takes; <camera> is the camera name and <stream> the stream.
         'ros.namespace': {'type': 'str', 'prefill': ROS_NAMESPACE},
         'ros.names': {'type': 'names'},
-        'ros.param_prefix': {'type': 'str', 'prefill': '<camera>'},
         'ros.off': {'type': 'names_off'},
         'tf.parent_frame': {'prefill': ros_naming.PARENT_FRAME},
         'tf.child_frame': {'prefill': f'<camera>_{ros_naming.CHILD_SUFFIX}'},
@@ -8058,13 +8130,44 @@ def mount_schema(profile) -> Optional[dict]:
            'labels': {m: MOUNT_LABELS[m] for m in options}, 'install_angle': None,
            'help': MOUNT_HELP}
     if 'nose' in options:
-        angle = getattr(profile, 'install_angle_deg', None) or camera_mod.INSTALL_ANGLE_DEFAULT_DEG
-        rng = list(camera_mod.INSTALL_ANGLE_DEG)
-        out['install_angle'] = {'label': CAMERA_LABELS['ai.install_angle_deg'], 'unit': 'deg',
-                                'default': float(angle), 'range': rng,
-                                'example': number_example(rng, float(angle), False),
-                                'help': key_help('ai.install_angle_deg', '', rng=rng, unit='deg')}
+        out['install_angle'] = install_angle_schema(profile)
     return out
+
+
+def install_angle_schema(profile) -> dict:
+    """The Install angle field of a model: label, unit, the profile default, range, example and help."""
+    from . import camera as camera_mod
+    angle = getattr(profile, 'install_angle_deg', None) or camera_mod.INSTALL_ANGLE_DEFAULT_DEG
+    rng = list(camera_mod.INSTALL_ANGLE_DEG)
+    return {'label': CAMERA_LABELS['ai.install_angle_deg'], 'unit': 'deg', 'default': float(angle), 'range': rng,
+            'example': number_example(rng, float(angle), False),
+            'help': key_help('ai.install_angle_deg', '', rng=rng, unit='deg')}
+
+
+def angle_fraction_refusal(value) -> Optional[tuple]:
+    """(condition, way out) of an install angle that is not whole degrees; None for whole degrees."""
+    from . import camera as camera_mod
+    if not _is_number(value) or float(value).is_integer():
+        return None
+    lo, hi = camera_mod.INSTALL_ANGLE_DEG
+    return f'{_number_text(value)} not whole degrees', f'Enter a whole number from {lo:g} to {hi:g}'
+
+
+def has_install_angle(profile) -> bool:
+    """True on a model whose AI channel takes the install angle."""
+    return profiles_mod.NOSE_AI_FUNCTION in ((getattr(profile, 'ai', None) or {}).get('functions', ()))
+
+
+def angle_alone(profile) -> bool:
+    """True on a model with the AI install angle and no Nose mount: the angle is written by itself."""
+    from . import camera as camera_mod
+    return has_install_angle(profile) and 'nose' not in camera_mod.mount_choices(profile)
+
+
+def _reported_angle(h) -> Optional[float]:
+    """The install angle the camera reports, None while it reports none."""
+    angle = (_state_of(getattr(h, 'camera', None)) or {}).get('install_angle_deg') if h is not None else None
+    return float(angle) if _is_number(angle) else None
 
 
 # Settings whose profiles differ only in the range: the plain help, and the tail a range from 0 adds.
@@ -8130,6 +8233,10 @@ def model_keys(profile) -> dict:
     mount = mount_schema(profile)
     if mount:
         out['gimbal.mount'] = {'choices': mount['options'], 'labels': mount['labels'], 'help': mount['help']}
+    if has_install_angle(profile):
+        angle = install_angle_schema(profile)
+        # The AI channel sends whole degrees.
+        out['ai.install_angle_deg'] = dict({k: angle[k] for k in ('default', 'range', 'example', 'help')}, type='int')
     return out
 
 
@@ -8296,9 +8403,27 @@ def view_schema() -> dict:
                          for sid, title, is_open, fold in VIEW_SECTIONS]}
 
 
+def _definition_host() -> str:
+    """The address the camera definition takes while mavlink.camera_definition.host is empty, or ''."""
+    try:
+        from .host_ip import first_ipv4
+        return first_ipv4()
+    except Exception as e:
+        log.debug(f'mavlink.camera_definition.host  no prefill, {e}')
+        return ''
+
+
+def _with_definition_host(facts: dict) -> dict:
+    """facts with the prefill of mavlink.camera_definition.host, where the host has an address."""
+    host = _definition_host()
+    if host:
+        facts['mavlink.camera_definition.host'] = dict(facts['mavlink.camera_definition.host'], prefill=host)
+    return facts
+
+
 def build_schema(profiles: Mapping) -> dict:
     """Page schema: node keys, camera sections, camera view sections, profiles, control texts, ROS namespace."""
-    facts = _key_facts()
+    facts = _with_definition_host(_key_facts())
     names = sorted(profiles)
     # A camera model choice shows the model name alone.
     facts['profile'] = {'type': 'enum', 'allowed': names, 'labels': {n: model_label(profiles[n], n) for n in names}}

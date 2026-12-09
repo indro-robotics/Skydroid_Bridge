@@ -23,7 +23,7 @@ def generate_launch_description():
         DeclareLaunchArgument('record_host', default_value='false'),
         DeclareLaunchArgument('record_dir', default_value=''),
         DeclareLaunchArgument('record_cap_dir', default_value=''),
-        DeclareLaunchArgument('record_segment_s', default_value='60'),
+        DeclareLaunchArgument('record_segment_s', default_value='0'),
         DeclareLaunchArgument('record_format', default_value='mp4'),
         DeclareLaunchArgument('record_min_free_mb', default_value='500'),
         DeclareLaunchArgument('record_dir_max_mb', default_value='0'),

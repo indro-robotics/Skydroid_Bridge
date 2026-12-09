@@ -127,7 +127,7 @@ def parameter_table(profile):
         ('tf.frames.child', True, _bool, 'Set it on the configuration page.', True),
         ('tf.frames.optical', True, _bool, 'Set it on the configuration page.', True),
         ('tf.frames.rangefinder', True, _bool, 'Set it on the configuration page.', True),
-        ('tf.world_frame', 'odom', _text(True), 'Set it on the configuration page.', True),
+        ('tf.world_frame', 'map', _text(True), 'Set it on the configuration page.', True),
         ('tf.max_age_s', 0.3, _num(0.0, lo_open=True), 'Set it on the configuration page.', True),
     ]
 

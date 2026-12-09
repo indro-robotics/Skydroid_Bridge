@@ -184,6 +184,7 @@ class Profile:
     joystick_zoom_scale: bool = False
     mount_restarts: bool = False
     vom_readback: bool = True
+    retired_settings: tuple[str, ...] = ()
     model_read: tuple[str, int] | None = None
     at: dict = field(default_factory=dict)
 
@@ -463,6 +464,7 @@ def _build(raw: dict, where: str, models: tuple) -> Profile:
         motors_off=_flag(raw.get('motors_off', False), 'motors_off', where),
         card=_card(raw.get('card'), where),
         defaults_version=_defaults_version(raw.get('defaults_version'), where),
+        retired_settings=_retired_settings(raw.get('retired_settings'), settings, where),
         models=models,
         zoom_steps=tuning['zoom_steps'],
         model_read=_link(raw.get('model_read'), 'model_read', where),
@@ -552,6 +554,18 @@ def _defaults_version(raw, where: str) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
         raise ValueError(f'{where}  defaults_version {raw!r}, expected a whole number from 1')
     return raw
+
+
+def _retired_settings(raw, settings: dict, where: str) -> tuple[str, ...]:
+    """Setting keys a camera file may hold that the model lacks; none of them in settings."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)) or any(not isinstance(k, str) for k in raw):
+        raise ValueError(f'{where}  retired_settings {raw!r} is not a list of setting keys')
+    held = [k for k in raw if k in settings]
+    if held:
+        raise ValueError(f'{where}  retired_settings {held} also in settings')
+    return tuple(raw)
 
 
 def _zoom_kind(raw, supports: set[str], tuning: dict, where: str) -> str | None:

@@ -39,6 +39,15 @@ _skydroid_prompt_offer() {
     return 0
 }
 
+# After an attach, prints the lines a run that exited nonzero wrote for the terminal: _skydroid_prompt_outcome <state> <name>.
+_skydroid_prompt_outcome() {
+    local rc=""
+    { read -r rc < "$1/$2.result"; } 2>/dev/null
+    case "${rc}" in ''|0|*[!0-9]*) return 0 ;; esac
+    [ -s "$1/$2.outcome" ] && cat -- "$1/$2.outcome" 2>/dev/null
+    return 0
+}
+
 # Returns 0 when the pid on the first line of the file names a live process; the hook never takes the lock.
 _skydroid_prompt_alive() {
     local pid=""
@@ -149,6 +158,7 @@ _skydroid_prompt_main() {
                 fi
                 if [ "${attached}" = 0 ] && _skydroid_prompt_offer "Attach?" "${s}" "${subject}" "${dry}"; then
                     attached=1
+                    _skydroid_prompt_outcome "${state}" "${n}"
                 fi
                 continue
             fi
@@ -171,6 +181,7 @@ _skydroid_prompt_main() {
                 if [ "${waits}" = 0 ] && [ "${attached}" = 0 ] \
                     && _skydroid_prompt_offer "View the result?" "${s}" "${subject}" "${dry}"; then
                     attached=1
+                    _skydroid_prompt_outcome "${state}" "${n}"
                 fi
                 continue
             fi
@@ -199,4 +210,4 @@ _skydroid_prompt_main() {
 }
 
 _skydroid_prompt_main "$@" || :
-unset -f _skydroid_prompt_main _skydroid_prompt_alive _skydroid_prompt_offer _skydroid_prompt_ask _skydroid_prompt_tmux
+unset -f _skydroid_prompt_main _skydroid_prompt_alive _skydroid_prompt_outcome _skydroid_prompt_offer _skydroid_prompt_ask _skydroid_prompt_tmux

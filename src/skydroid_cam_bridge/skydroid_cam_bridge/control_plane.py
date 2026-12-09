@@ -25,6 +25,7 @@ from typing import Callable, Iterator, Mapping, Optional
 import yaml
 
 from . import address_change, media, profiles, services
+from .ai_channel import AiCommandError
 from .camera import CALL_BOUND_S, RefusedError, UnsupportedError
 from .media import CameraSource, MediaError, MediaItem
 from .push_hub import PushHub, unit_of
@@ -1579,7 +1580,7 @@ def _error_class(names) -> type:
         except Exception:
             pass
         _KNOWN_ERRORS.update(ControlPlaneError=ControlPlaneError, ControlPlaneUnavailable=ControlPlaneUnavailable,
-                             ControlPlaneTimeout=ControlPlaneTimeout)
+                             ControlPlaneTimeout=ControlPlaneTimeout, AiCommandError=AiCommandError)
     names = [n for n in (names or []) if isinstance(n, str)]
     for n in names:
         cls = _KNOWN_ERRORS.get(n)
@@ -1603,6 +1604,8 @@ def remote_error(reply: dict) -> Exception:
     if isinstance(status, int) and not isinstance(status, bool) and (
             issubclass(cls, MediaError) or cls.__name__ == 'FirmwareOpError'):
         return cls(status, message)
+    if cls is AiCommandError:
+        return cls(message, status if isinstance(status, int) and not isinstance(status, bool) else None)
     try:
         return cls(message)
     except Exception:

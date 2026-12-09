@@ -50,7 +50,7 @@ struct RecordTarget
   // File name head before _<nnn>.<ext>; <camera>_<stamp>_<stream> by default, stamped at the series start.
   std::string base;
   std::string cap_dir;
-  int segment_s{60};
+  int segment_s{0};
   RecordFormat format{RecordFormat::Mp4};
 };
 
@@ -135,7 +135,7 @@ private:
   // Empty when recording may start, else the refusal with the way out.
   std::string record_refusal() const;
   void check_record_space();
-  // Stops the recording once the folder reached the cap and the segment open at that tick closed.
+  // Stops the recording once the folder reached the cap and the segment open at that tick closed, with segment_s 0 at the crossing.
   void check_record_cap(std::chrono::steady_clock::time_point now);
   void stop_recording(const std::string & line);
   std::string snapshot_directory() const;
@@ -219,7 +219,7 @@ private:
   // Bytes under the media folder other than this attempt's segments, from the last full scan.
   std::optional<uint64_t> cap_other_bytes_;
   std::chrono::steady_clock::time_point cap_scanned_;
-  // Index of the segment open when the cap was reached, -1 while within the cap.
+  // Index of the segment open when the cap was reached, -1 while within the cap or with segment_s 0.
   int cap_reached_index_{-1};
 
   std::mutex snapshot_mutex_;

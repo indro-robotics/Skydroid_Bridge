@@ -238,7 +238,7 @@ def valid_range(metres):
 
 
 def setting_label(key):
-    """(label, lens) of a profile setting as the web page shows it."""
+    """(label, lens) of a profile setting as the web UI shows it."""
     from .web_api import setting_label as web_label
     return web_label(key)
 
@@ -549,7 +549,7 @@ class RosCamera:
         return f'{self.names.param_prefix}.{key}'
 
     def _frame(self, suffix):
-        """TF frame name of this camera as the TF tree names it; camera_link is the child frame."""
+        """TF frame name of this camera as the TF tree names it; camera_link is the camera frame."""
         if suffix == 'rangefinder':
             return self.names.rangefinder_frame
         if suffix.endswith('_optical'):
@@ -1592,7 +1592,7 @@ class RosCamera:
             value = self.node.get_parameter(pname).value
             if value:
                 return str(value)
-        return 'odom'
+        return 'map'
 
     def _publish_range(self, metres):
         ok = valid_range(metres)

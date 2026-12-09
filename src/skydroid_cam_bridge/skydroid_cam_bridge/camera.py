@@ -23,6 +23,7 @@ from skydroid_cam_bridge import media
 from skydroid_cam_bridge import profiles as profiles_module
 from skydroid_cam_bridge import top_protocol as tp
 from skydroid_cam_bridge.ai_channel import CALL_TIMEOUT_S as AI_CALL_TIMEOUT_S
+from skydroid_cam_bridge.ai_channel import AiCommandError
 from skydroid_cam_bridge.profiles import MAIN_STREAM, Profile, Setting, mount_limits
 from skydroid_cam_bridge.profiles import validate
 from skydroid_cam_bridge.transport import CONNECTED_WINDOW_S, Transport
@@ -199,6 +200,8 @@ READ_BACK_SETTLE_S = {'IMG': 2.0}
 READ_BACK_POLL_S = 0.15
 # A connect read that never answers stops after this many silent tries in each header case.
 BACKGROUND_TRIES_PER_CASE = 2
+# Background job name of the install angle read on the AI channel.
+AI_ANGLE_JOB = 'install angle'
 _GIMBAL_BOOT_RE = re.compile(r'-b(?P<b>\d)')
 # Sources whose follow mode is not saved to the camera file.
 BRANCH_SOURCES = ('ros', 'mavlink')
@@ -224,7 +227,7 @@ AI_RESULT_FRESH_S = 1.0
 TRACK_IDLE = {'state': 'idle', 'mode': '', 'x': math.nan, 'y': math.nan,
               'source': ''}
 RECORDING_DEFAULTS = {'card': True, 'host': False, 'folder': '~/skydroid_media',
-                      'max_mb': 0, 'segment_s': 60, 'format': 'mp4',
+                      'max_mb': 0, 'segment_s': 0, 'format': 'mp4',
                       'min_free_mb': 500, 'streams': []}
 TARGET_ON, TARGET_OFF = 'on', 'off'
 TARGET_REFUSED, TARGET_ABSENT = 'refused', 'absent'
@@ -1039,6 +1042,10 @@ class SkydroidCamera:
             jobs['SDC'] = self._read_sd
         if self._supported('UID'):
             jobs['UID'] = self._read_uid
+        with self._lock:
+            gateway = self._state['gateway']
+        if self._supported('GTW') and not gateway:
+            jobs['GTW'] = lambda: self._read_address('GTW')
         self._queue_jobs(jobs)
 
     def _queue_jobs(self, jobs: dict) -> None:
@@ -1065,7 +1072,8 @@ class SkydroidCamera:
     def _background_once(self, name: str, fn: Callable[[], Any]) -> None:
         """Runs one read; a read that timed out is due again BACKGROUND_RETRY_S after it started.
 
-        A settings or unit id read stops after two silent tries in each header case and is marked unread.
+        A settings, unit id or gateway read stops after two silent tries in each header case and is marked unread;
+        the install angle read stops after two silent tries.
         """
         started = time.monotonic()
         try:
@@ -1092,17 +1100,19 @@ class SkydroidCamera:
         self._record_error(text if text.startswith(what) else f'{what}  {text}', link_lost=False)
 
     def _give_up(self, name: str, fn) -> bool:
-        """Counts a silent connect read of a settings tag or UID; True once it stops, the tag marked unread."""
+        """Counts a silent connect read of a settings tag, UID, GTW or the install angle; True once it is marked unread."""
         settings_tags = {s.tag for s in self.profile.settings.values()} - {AI_TAG}
-        if name not in settings_tags and name != 'UID':
+        if name not in settings_tags and name not in ('UID', 'GTW', AI_ANGLE_JOB):
             return False
-        cases = 2 if self.header_fallback else 1
+        # The AI channel has no header case.
+        flips = self.header_fallback and name != AI_ANGLE_JOB
+        cases = 2 if flips else 1
         with self._lock:
             if self._bg_jobs.get(name) is not fn:
                 return True
             fails = self._bg_fails.get(name, 0) + 1
             self._bg_fails[name] = fails
-            if self.header_fallback:
+            if flips:
                 # The next try goes out in the other header case.
                 built = name in tp.VARIABLE_TAGS and tp.command(name, 'r', '00', tp.SYSTEM).variable
                 self._header_case[name] = not self._header_case.get(name, built)
@@ -1114,7 +1124,7 @@ class SkydroidCamera:
             first = name not in self._unread
             self._unread.add(name)
         if first:
-            words = 'in either header case' if self.header_fallback else f'in {fails} tries'
+            words = 'in either header case' if flips else f'in {fails} tries'
             self.logger.warning(f'{name}  no answer {words}')
         return True
 
@@ -1495,8 +1505,18 @@ class SkydroidCamera:
             self._queue_background()
         elif unread:
             # Connect reads that gave up while the camera was away; a returning link queues every read.
-            self._queue_jobs({t: self._read_uid if t == 'UID' else (lambda t=t: self._link_read(t))
+            readers = {'UID': self._read_uid, 'GTW': lambda: self._read_address('GTW')}
+            self._queue_jobs({t: readers.get(t) or (lambda t=t: self._link_read(t))
                               for t in unread if self._supported(t)})
+        self._queue_angle_read()
+
+    def _queue_angle_read(self) -> None:
+        """Queues one install angle read while the state holds no angle; nothing is written."""
+        with self._lock:
+            known = _finite(self._state['install_angle_deg'])
+            self._unread.discard(AI_ANGLE_JOB)
+        if not known and self._ai_offers('install_angle'):
+            self._queue_jobs({AI_ANGLE_JOB: self._read_angle_job})
 
     def _endpoints(self) -> str:
         if not self.split:
@@ -2133,7 +2153,7 @@ class SkydroidCamera:
     def set_follow_mode(self, mode: str, source: str = 'web') -> str:
         """PTZ follow or lock, once, from any surface; the latest mode sent is in force.
 
-        A mode from the web page or the CLI is saved to the camera file; one from ROS or MAVLink is not.
+        A mode from the web UI or the CLI is saved to the camera file; one from ROS or MAVLink is not.
         Returns the camera's answer, '' where none comes.
         """
         if mode not in FOLLOW_MODES:
@@ -3623,7 +3643,7 @@ class SkydroidCamera:
         """Loads the saved values of the camera block settings; returns {key: refusal} of the ones left out."""
         kept, dropped = {}, {}
         for name, value in _dotted(values).items():
-            if name in RETIRED_SETTINGS:
+            if name in RETIRED_SETTINGS or name in getattr(self.profile, 'retired_settings', ()):
                 continue
             try:
                 kept[name] = validate(self._setting(name), value)
@@ -3950,6 +3970,8 @@ class SkydroidCamera:
         data = self._request(frame).data
         with self._lock:
             self._state['ip' if tag == 'IPV' else 'gateway'] = data
+            if tag == 'GTW':
+                self._unread.discard('GTW')
 
     def set_network(self, ip: str, gateway: str = '', dns: str | None = None,
                     bns: str | None = None) -> None:
@@ -4166,7 +4188,10 @@ class SkydroidCamera:
 
     def _on_ai_link_up(self) -> None:
         funcs = self._ai_functions()
-        if 'install_angle' in funcs:
+        with self._lock:
+            # The connect read in the queue answers for this link-up.
+            due = not _finite(self._state['install_angle_deg']) and AI_ANGLE_JOB not in self._bg_jobs
+        if 'install_angle' in funcs and due:
             self._try_ai('install angle', self._read_install_angle)
         if 'view_angle' in funcs:
             self._try_ai('view angle', lambda: self._ai_call(
@@ -4179,14 +4204,26 @@ class SkydroidCamera:
         except Exception as e:
             self._journal(f'ai {what}  {e}')
 
-    def _read_install_angle(self) -> None:
+    def _read_install_angle(self) -> float | None:
         angle = self._ai_call('install angle', 'read_install_angle')
-        if _finite(angle):
-            with self._lock:
-                self._state['install_angle_deg'] = float(angle)
+        if not _finite(angle):
+            return None
+        with self._lock:
+            self._state['install_angle_deg'] = float(angle)
+        return float(angle)
 
-    def set_install_angle(self, deg: float) -> None:
-        """Writes the AI install angle now and reads it back."""
+    def _read_angle_job(self) -> None:
+        """Background install angle read: no answer counts as a silent try, a refusal ends the job."""
+        try:
+            self._read_install_angle()
+        except AiCommandError as e:
+            if e.status is None:
+                raise TransportError(str(e)) from e
+            raise RefusedError(f'install angle  read refused by the camera, status {e.status}. '
+                               'Set Install angle to write it.') from e
+
+    def set_install_angle(self, deg: float) -> float:
+        """Writes the AI install angle now and returns the angle the camera reads back."""
         lo, hi = INSTALL_ANGLE_DEG
         if not (_finite(deg) and lo <= deg <= hi):
             raise ValueError(f'install angle refused - {deg} deg. '
@@ -4196,10 +4233,16 @@ class SkydroidCamera:
                 f'install angle absent on {self.profile.model}')
         if self._ai is None:
             raise self._needs_ai('set_install_angle')
-        self.install_angle_deg = float(deg)
-        self._ai_call('install angle', 'set_install_angle', self.install_angle_deg)
-        self._read_install_angle()
-        self._save_block({'ai.install_angle_deg': float(deg)})
+        # The AI channel sends whole degrees.
+        deg = float(round(deg))
+        self._ai_call('install angle', 'set_install_angle', deg)
+        angle = self._read_install_angle()
+        if angle is not None and angle != deg:
+            raise RefusedError(f'install angle refused - camera reports {angle:g} deg. Send it again.')
+        self.install_angle_deg = deg
+        self._save_block({'ai.install_angle_deg': deg})
+        with self._lock:
+            return self._state['install_angle_deg']
 
     def notify_stream_alive(self, stream: str, alive: bool) -> None:
         """A stream turning alive: TIM again, GAA again until the first GAC."""

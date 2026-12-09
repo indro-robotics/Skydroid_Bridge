@@ -63,7 +63,7 @@ Every parameter is read at start. `sinks` and `record_host` also apply at runtim
 | `record_host` | `false` | records the stream to segment files on the host |
 | `record_dir` | empty | absolute recording folder; `~/skydroid_media/<camera>/videos/` by default |
 | `record_stem` | empty | absolute path of the series a start recording writes, without index and extension, inside the media folder; a series in `record_dir` by default |
-| `record_segment_s` | `60` | segment length, 1 to 3600 s; each segment ends on a key frame |
+| `record_segment_s` | `0` | segment length, 0 to 3600 s; each segment ends on a key frame; `0` writes one file per pipeline open |
 | `record_format` | `mp4` | `mp4` or `mkv` |
 | `record_min_free_mb` | `500` | free space the media folder needs to start and keep recording; `0` disables the check |
 | `record_cap_dir` | empty | absolute media folder the cap measures, `record_dir` or a folder above it; by default the parent of `record_dir`, or `~/skydroid_media/` with `record_dir` empty |
@@ -179,13 +179,13 @@ Each line of the mounts file names one stream as `/<camera>/<stream> <port> <cod
 
 ## Host recording
 
-The node writes the camera stream, without transcoding, as consecutive segment files named `<stem>_<nnn>.<record_format>`, `<nnn>` from `000` and past any existing file of the same stem. A start names its stem in its request, else `record_stem` sets it, else the node names the series `<camera>_<YYYYmmdd_HHMMSS>_<stream>` in `record_dir` at each pipeline open, after the local time and the last two segments of `camera_topic`. A start or a stop restarts the pipeline, so the image topics pause for about a second.
+The node writes the camera stream, without transcoding, as consecutive segment files named `<stem>_<nnn>.<record_format>`, `<nnn>` from `000` and past any existing file of the same stem; with `record_segment_s` `0` each pipeline open writes one such file, and a stream failure that reopens the pipeline starts a new file. A start names its stem in its request, else `record_stem` sets it, else the node names the series `<camera>_<YYYYmmdd_HHMMSS>_<stream>` in `record_dir` at each pipeline open, after the local time and the last two segments of `camera_topic`. A start or a stop restarts the pipeline, so the image topics pause for about a second.
 
 The node refuses to start a recording while the folder has less than `record_min_free_mb` free, and stops a running recording within 5 s of the free space falling under it; both cases log the folder, its free space and the limit. A refusal at start leaves the stream running with `record_host` false.
 
-The media folder is `record_cap_dir`, else the parent of `record_dir`, or `~/skydroid_media/` when both are empty. With `record_dir_max_mb` set, the node refuses to start a recording while the files under the media folder total the cap or more, and stops a running recording within 5 s of the close of the segment that crosses the cap; that segment remains playable. Both cases log the media folder, its use and the cap.
+The media folder is `record_cap_dir`, else the parent of `record_dir`, or `~/skydroid_media/` when both are empty. With `record_dir_max_mb` set, the node refuses to start a recording while the files under the media folder total the cap or more, and stops a running recording within 5 s of the close of the segment that crosses the cap, or with `record_segment_s` `0` within 5 s of the crossing; that segment remains playable. Both cases log the media folder, its use and the cap.
 
-> An mp4 segment is readable only once closed: a stop, a segment boundary, SIGINT or a stream failure closes it; a crash leaves it unreadable. An `mkv` segment remains readable up to its last write.
+> A split mp4 segment is readable only once closed by a stop, a segment boundary, SIGINT or a stream failure; a recording error, a crash or a power loss leaves the open segment unreadable. After any of these an unsplit mp4 remains readable up to the last whole second on disk and an `mkv` file up to its last write.
 
 ## Log lines and exit
 

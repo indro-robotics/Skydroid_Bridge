@@ -589,9 +589,9 @@ body.dropping main { outline: 3px dashed var(--accent); outline-offset: -6px; }
 #firmware-file { flex: 1 1 12em; min-width: 0; max-width: 100%; }
 #firmware-result { overflow-wrap: anywhere; }
 
-/* Configuration and Node tab forms: each label beside its control, one label column per section. */
+/* Configuration and Node tab forms: one label column per section, each setting's parts together after its label. */
 #config-root .form-grid, #node-root .form-grid {
-  grid-template-columns: max-content max-content minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 12px;
   align-items: center;
 }
@@ -605,8 +605,18 @@ body.dropping main { outline: 3px dashed var(--accent); outline-offset: -6px; }
   margin: 0;
 }
 :is(#config-root, #node-root) .form-grid .field > label { grid-column: 1; }
-:is(#config-root, #node-root) .form-grid .field > :not(label, .setting-state, .readout, .example) { grid-column: 2; justify-self: start; }
-:is(#config-root, #node-root) .form-grid .field > :is(.setting-state, .readout) { grid-column: 3; }
+:is(#config-root, #node-root) .form-grid .field > :not(label) { grid-column: 2; justify-self: start; }
+:is(#config-root, #node-root) .form-grid .field-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+:is(#config-root, #node-root) .form-grid .field-body > .setting-state:empty { display: none; }
+/* The example entry follows the control's parts, which keep their place; on a narrow row it wraps to a line below. */
+:is(#config-root, #node-root) .form-grid :is(.field-body, .item, .name-pair) > .example { position: static; order: 1; }
 :is(#config-root, #node-root) .form-grid .stream > .sub { grid-column: 1 / -1; margin: 0; }
 /* A text field is as wide as its size attribute: the longest entry it expects plus 2 characters. */
 :is(#config-root, #node-root) .form-grid input[type="text"] { width: auto; min-width: 0; max-width: 100%; }
@@ -617,9 +627,10 @@ body.dropping main { outline: 3px dashed var(--accent); outline-offset: -6px; }
 /* A card whose Apply runs stays greyed until every applied setting reads back. */
 .cam-card.busy { opacity: 0.6; }
 :is(#config-root, #node-root) .form-grid > :is(.notice, .sub) { grid-column: 1 / -1; margin: 0; }
+:is(#config-root, #node-root) .form-grid > .router-fold { grid-column: 1 / -1; }
+.router-fold .subfold-body > .row { margin-top: 6px; }
 .names-fold .subfold-body > .sub:first-child { margin-top: 0; }
 .name-pair { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 @media (max-width: 560px) {
   #config-root .form-grid, #node-root .form-grid { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
-  :is(#config-root, #node-root) .form-grid .field > :is(.setting-state, .readout) { grid-column: 1 / -1; }
 }

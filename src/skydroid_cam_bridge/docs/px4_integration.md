@@ -1,13 +1,13 @@
 # PX4 integration
 
-This document gives the setup steps, FMU parameters, message flow and mavlink-router block that make PX4 the gimbal manager and camera trigger for the camera linked to MAVLink, a C12 in the examples (camera 1/100, gimbal 1/154). It applies to PX4 1.13 or later over MAVLink 2; the full version table is in [mavlink_interface.md](mavlink_interface.md#compatibility).
+This document gives the setup steps, flight controller parameters, message flow and mavlink-router block that make PX4 the gimbal manager and camera trigger for the camera linked to MAVLink, a C12 in the examples (camera 1/100, gimbal 1/154). It applies to PX4 1.13 or later over MAVLink 2; the full version table is in [mavlink_interface.md](mavlink_interface.md#compatibility).
 
 ## Setup
 
-Setup takes five steps on a disarmed vehicle with mavlink-router running and the camera answering in the web UI. The FMU parameters are set from QGC (Vehicle Setup, Parameters) or the MAVLink console.
+Setup takes five steps on a disarmed vehicle with mavlink-router running and the camera answering in the web UI. The flight controller parameters are set from QGC (Vehicle Setup, Parameters) or the MAVLink console.
 
-1. On the Node tab, switch MAVLink service on, select the camera in the Camera list of the MAVLink section and press Apply; the camera restarts. The bridge writes the camera's [router block](#mavlink-router-block), restarts mavlink-router and shows the camera's Listening port, Camera component id and Gimbal component id, which set the port and ids. The list is greyed out while no mavlink-router runs.
-2. Set these four parameters on the FMU.
+1. On the Node tab, switch MAVLink service on, select the camera in the Camera list of the MAVLink section and press Apply; the camera restarts. The bridge writes the camera's [router block](#mavlink-router-block), restarts mavlink-router and shows the camera's Listening port, Camera component id and Gimbal component id, which set the port and ids. The list is greyed out while mavlink-router is stopped.
+2. Set these four parameters on the flight controller.
 
    | Parameter | PX4 default | Set to |
    |---|---|---|
@@ -16,8 +16,8 @@ Setup takes five steps on a disarmed vehicle with mavlink-router running and the
    | `TRIG_INTERFACE` | 4 (generic PWM) | 3 |
    | `TRIG_MODE` | 0 (disabled) | 4 |
 
-3. Reboot the FMU. `TRIG_INTERVAL` and `TRIG_MIN_INTERVA` appear after this reboot.
-4. Set these two parameters on the FMU.
+3. Reboot the flight controller. `TRIG_INTERVAL` and `TRIG_MIN_INTERVA` appear after this reboot.
+4. Set these two parameters on the flight controller.
 
    | Parameter | PX4 default | Set to |
    |---|---|---|
@@ -30,9 +30,9 @@ Leave the four trigger parameters unchanged on a vehicle whose trigger output dr
 
 > With MAVLink service on, the linked camera's firmware flash is refused while the vehicle is armed and until the autopilot heartbeat reaches the bridge through the router block. A camera not linked to MAVLink flashes without it.
 
-## FMU parameters
+## Flight controller parameters
 
-The table gives every FMU parameter the bridge depends on and its effect.
+The table gives every flight controller parameter the bridge depends on and its effect.
 
 | Parameter | Value | Effect |
 |---|---|---|
@@ -48,9 +48,9 @@ The table gives every FMU parameter the bridge depends on and its effect.
 | `USB_MAV_MODE` | 2 (default) | onboard mode on the USB link that mavlink-router opens |
 | `MAV_SYS_ID` | 1 (default) | the bridge takes the vehicle system id from the autopilot heartbeat |
 
-## FMU to bridge
+## Flight controller to bridge
 
-These messages leave the FMU USB link in onboard mode.
+These messages leave the USB link of the flight controller in onboard mode.
 
 | Message | Target | Rate | Content |
 |---|---|---|---|
@@ -62,9 +62,9 @@ These messages leave the FMU USB link in onboard mode.
 | ATTITUDE | broadcast | up to 100 Hz | vehicle attitude for the earth-frame yaw, geotags and field of view |
 | AUTOPILOT_STATE_FOR_GIMBAL_DEVICE | none | gimbal mode links only | never sent on this link |
 
-## Bridge to FMU
+## Bridge to flight controller
 
-These messages leave the bridge toward the FMU.
+These messages leave the bridge toward the flight controller.
 
 | Message | From | PX4 use |
 |---|---|---|
@@ -81,8 +81,8 @@ PX4 at 1/1 is the gimbal manager and controls region of interest and mission poi
 | Command to 1/1 | PX4 handling | Reaches the device |
 |---|---|---|
 | DO_GIMBAL_MANAGER_CONFIGURE | sets primary control (param1 sysid, param2 compid; -2 self, -3 release) | nothing |
-| DO_GIMBAL_MANAGER_PITCHYAW | DENIED unless the sender holds primary control | quaternion from param1 pitch, param2 yaw; rates param3, param4; flags param5 |
-| GIMBAL_MANAGER_SET_ATTITUDE, GIMBAL_MANAGER_SET_MANUAL_CONTROL | ignored unless the sender holds primary control | quaternion and rates |
+| DO_GIMBAL_MANAGER_PITCHYAW | DENIED unless the sender has primary control | quaternion from param1 pitch, param2 yaw; rates param3, param4; flags param5 |
+| GIMBAL_MANAGER_SET_ATTITUDE, GIMBAL_MANAGER_SET_MANUAL_CONTROL | ignored unless the sender has primary control | quaternion and rates |
 | DO_MOUNT_CONTROL, param7 2 | sender takes primary control | param1 pitch absolute, param3 yaw body frame (no YAW_LOCK) |
 | DO_MOUNT_CONTROL, param7 0 or 1 | neutral | NEUTRAL attitude |
 | DO_SET_ROI_LOCATION, DO_SET_ROI_WPNEXT_OFFSET | points at a location | angles only with a valid global position |
@@ -122,11 +122,11 @@ A QGC survey or corridor scan plans its photos by distance with DO_SET_CAM_TRIGG
 
 ## Earth-frame yaw
 
-The camera has no earth frame; the bridge holds an earth heading on the host from the FMU ATTITUDE and never commands the vehicle.
+The camera has no earth frame; the bridge computes the earth heading on the host from the ATTITUDE of the flight controller and never commands the vehicle.
 
 | Item | Behaviour |
 |---|---|
-| GIMBAL_DEVICE_SET_ATTITUDE with YAW_LOCK or YAW_IN_EARTH_FRAME | the bridge holds the quaternion yaw as a compass heading while the vehicle turns |
+| GIMBAL_DEVICE_SET_ATTITUDE with YAW_LOCK or YAW_IN_EARTH_FRAME | the bridge keeps the camera at the quaternion yaw as a compass heading while the vehicle turns |
 | GIMBAL_DEVICE_SET_ATTITUDE with YAW_IN_VEHICLE_FRAME | yaw from the nose; the camera follows the vehicle |
 | QGC yaw lock, DO_SET_ROI_LOCATION | arrive as YAW_LOCK setpoints from the gimbal manager |
 | GIMBAL_DEVICE_ATTITUDE_STATUS during an earth hold or point tracking | YAW_LOCK and YAW_IN_EARTH_FRAME, quaternion yaw in the earth frame |
@@ -140,7 +140,7 @@ A photo taken during an earth hold is geotagged by PX4 with an absolute heading.
 
 ## Pitch-only gimbal device (C01, C01 Pro)
 
-A C01 or C01 Pro is a pitch-only gimbal device. The FMU parameters above are unchanged; the FMU has no yaw control of the device.
+A C01 or C01 Pro is a pitch-only gimbal device. The flight controller parameters above are unchanged; the flight controller has no yaw control of the device.
 
 | Item | C01 | C01 Pro |
 |---|---|---|
@@ -157,7 +157,7 @@ Yaw and roll limits read NaN on both. On a C01 Pro `gimbal test pitch -90` is th
 
 ## MAVLink router block
 
-Linking a camera writes one block into the file of the running mavlink-router, named `skydroid_<camera-ip>_<port>` after the camera's address and control port. The bridge listens on 127.0.0.1 at the block's port, the camera's Listening port, and PX4 addresses the camera and its gimbal through it at the Camera component id and Gimbal component id, 1/100 and 1/154 by default. A port another endpoint of the file holds takes the next free one from 14580. Every other line of the file is unchanged.
+Linking a camera writes one block into the file of the running mavlink-router, named `skydroid_<camera-ip>_<port>` after the camera's address and control port. The bridge listens on 127.0.0.1 at the block's port, the camera's Listening port, and PX4 addresses the camera and its gimbal through it at the Camera component id and Gimbal component id, 1/100 and 1/154 by default. Where another endpoint of the file uses that port, the block takes the next free port from 14580. Every other line of the file is unchanged.
 
 The block of a C12 at 192.168.144.108 with control port 5000:
 
@@ -174,13 +174,11 @@ The `AllowMsgIdOut` line is the block's message filter: mavlink-router v4 or lat
 
 With Manage router file off on the Node tab, the bridge writes no block and never restarts mavlink-router, and the block already in the file stays as it is and still carries the link.
 
-A router file managed by hand carries one block like the one above for the linked camera, with `Port` set to the Listening port the Node tab shows: the bridge's own block, or a block under a name without the `skydroid_` prefix written in its place, with the bridge's block deleted in the same edit; restart mavlink-router after the edit.
+A router file managed by hand contains one block like the one above for the linked camera, with `Port` set to the Listening port the Node tab shows: the bridge's own block, or a block under a name without the `skydroid_` prefix written in its place, with the bridge's block deleted in the same edit; restart mavlink-router after the edit.
 
 Delete a block written by hand for the camera before switching Manage router file back on: it keeps its port, the camera's block takes the next free one, and the block written by hand then sends to a port nothing listens on.
 
-The uninstall leaves the router file unchanged while Manage router file is off; `./uninstall.sh --remove-router-endpoints` removes the bridge's blocks and restarts mavlink-router once.
-
-The MAVLink router section of the Node tab shows the file in an editor. Save and restart router writes the edited file, keeps the previous one as a backup and restarts mavlink-router. Restore router file unlinks the camera, restores the file to its state before the bridge first changed it and restarts mavlink-router and the camera.
+[web_gui.md](web_gui.md#node-tab) describes the router file editor of the Node tab.
 
 > Each mavlink-router restart drops the ground station link for about 2 s.
 

@@ -613,7 +613,13 @@ def mavlink_config(unit: Unit, node_mavlink: dict) -> dict:
 
 
 def make_mavlink(unit: Unit, node_mavlink: dict, logger):
-    from .mavlink_bridge import MavlinkCameraBridge
+    try:
+        from .mavlink_bridge import MavlinkCameraBridge
+    except ImportError as e:
+        if (e.name or '').split('.')[0] != 'pymavlink':
+            raise
+        from .mavlink_router import INSTALL_FIX
+        raise RuntimeError(f'refused - pymavlink not installed. {INSTALL_FIX}') from None
     mav_cfg = mavlink_config(unit, node_mavlink)
     return call_accepting(MavlinkCameraBridge, unit.camera, unit.profile, mav_cfg, logger=logger,
                           pointer=unit.pointer, vehicle=unit.vehicle, ai=unit.ai)

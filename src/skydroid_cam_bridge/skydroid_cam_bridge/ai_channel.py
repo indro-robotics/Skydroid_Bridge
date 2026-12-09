@@ -3,6 +3,7 @@ import collections
 import logging
 import math
 import socket
+import struct
 import threading
 import time
 from typing import Callable
@@ -64,6 +65,11 @@ class AiCommandError(RuntimeError):
 _MISSING = object()
 
 
+# Camera properties whose second byte is the operation; a reply repeats the sub-command and that byte.
+_OP_PROPS = (ap.PROP_HDR, ap.PROP_INSTALL_ANGLE, ap.PROP_AI_SWITCH, ap.PROP_CLASSES, ap.PROP_IP, ap.PROP_GATEWAY,
+             ap.PROP_STREAM_RESOLUTION, ap.PROP_STREAM_ENCODING, ap.PROP_ZOOM)
+
+
 _QUIET_KINDS = ('view_switch', 'trace', 'vision_area', 'trace_index', 'app_state', 'hdr', 'install_angle', 'version',
                 'capture_geo', 'classes', 'ip', 'gateway', 'stream_resolution', 'stream_encoding', 'zoom',
                 'landing_enable', 'landing_pose', 'landing_laser', 'landing_alive')
@@ -111,6 +117,8 @@ class AiChannel:
         self._logged: dict[str, float] = {}
         self._call_lock = threading.Lock()
         self._waiters: list[dict] = []
+        # Set frames whose reply carried another value, index to (sent, reported), until the call ends.
+        self._echo_differs: dict[int, tuple] = {}
         self._target_kinds: dict[int, tuple[int, int]] = {}
         self._camera_state: int | None = None
 
@@ -297,13 +305,30 @@ class AiChannel:
             with self._lock:
                 if reply is not None:
                     self._waiters.append(waiter)
+            index = None
             try:
-                index = self._send(code, payload)
+                index = self._send(code, payload, self._echo_key(code, payload))
                 return self._await(what, index, waiter, timeout_s)
             finally:
                 with self._lock:
                     if waiter in self._waiters:
                         self._waiters.remove(waiter)
+                    self._echo_differs.pop(index, None)
+
+    @staticmethod
+    def _echo_key(code: int, payload: bytes) -> tuple | None:
+        """Sub-command, operation and set value a property reply must repeat to answer this frame; None for no reply."""
+        if code != ap.FR_CAMERA_PROPERTY or not payload:
+            return None
+        sub = payload[0]
+        if sub not in _OP_PROPS:
+            return (sub, None, None)
+        op = payload[1]
+        if sub == ap.PROP_ZOOM and op in (ap.ZOOM_SET_STEP, ap.ZOOM_SET_RATIO):
+            # A zoom reply carries the step in force, not the step sent: only the ACK answers a zoom set.
+            return None
+        value = ap.decode_property(payload).get('value') if op == ap.OP_SET else None
+        return (sub, op, value)
 
     def _await(self, what: str, index: int, waiter: dict, timeout_s: float):
         end = time.monotonic() + timeout_s
@@ -327,6 +352,10 @@ class AiChannel:
                     status = self._results.get(index)
                     if status:
                         raise self._refused(what, status)
+                    differs = self._echo_differs.get(index)
+                    if differs is not None:
+                        raise AiCommandError(f'ai {what}  no matching reply in {timeout_s:.1f} s, sent {differs[0]}, '
+                                             f'camera reports {differs[1]}. Send it again.')
                     got = 'no reply' if result is not _MISSING else 'no acknowledgement'
                     raise AiCommandError(f'ai {what}  {got} in {timeout_s:.1f} s from '
                                          f'{self._peer[0]}:{self._peer[1]}. Check the AI link and the camera AI port.')
@@ -335,10 +364,10 @@ class AiChannel:
     def _refused(self, what: str, status: int) -> AiCommandError:
         return AiCommandError(f'ai {what}  refused by the camera, status {status}.', status)
 
-    def _send(self, code: int, payload: bytes) -> int:
-        return self._send_chain([(code, payload)])
+    def _send(self, code: int, payload: bytes, echo: tuple | None = None) -> int:
+        return self._send_chain([(code, payload)], echo)
 
-    def _send_chain(self, frames: list[tuple[int, bytes]]) -> int:
+    def _send_chain(self, frames: list[tuple[int, bytes]], echo: tuple | None = None) -> int:
         """Sends frames one at a time, each after the previous one is accepted; returns the last index."""
         with self._lock:
             if self._sock is None:
@@ -350,13 +379,13 @@ class AiChannel:
                 self._results.pop(index, None)
                 chain.append((index, code, ap.encode_frame(code, index, payload)))
             self._drop_pending('superseded')
-            self._start_pending(chain)
+            self._start_pending(chain, echo if len(chain) == 1 else None)
             return chain[-1][0]
 
-    def _start_pending(self, chain: list) -> None:
+    def _start_pending(self, chain: list, echo: tuple | None = None) -> None:
         index, code, data = chain[0]
         self._pending = {'index': index, 'code': code, 'data': data, 'sent': time.monotonic(),
-                         'timeouts': 0, 'errors': 0, 'then': chain[1:]}
+                         'timeouts': 0, 'errors': 0, 'then': chain[1:], 'echo': echo}
         self._write(data)
 
     def _write(self, data: bytes, addr: tuple[str, int] | None = None, what: str = 'send') -> bool:
@@ -471,10 +500,35 @@ class AiChannel:
                 if w['frame'] is None and w['match'](frame):
                     w['frame'] = frame
                     self._acked.notify_all()
+            self._on_echo(frame)
         try:
             self._dispatch(kind, frame)
         except Exception as e:
             self._log_throttled(f'callback {kind}', logging.ERROR, f'ai channel callback {kind}  {e!r}')
+
+    def _on_echo(self, frame: ap.Frame) -> None:
+        """Caller holds self._lock; a property reply that repeats the pending frame answers it as an ACK does."""
+        p = self._pending
+        echo = p.get('echo') if p is not None else None
+        if echo is None or frame.code != ap.FR_CAMERA_PROPERTY or frame.subcmd != echo[0]:
+            return
+        if echo[1] is not None and (len(frame.payload) < 2 or frame.payload[1] != echo[1]):
+            return
+        if p.get('status'):
+            # A frame the camera refused by ACK ends on the ACK path: a resend or the refusal.
+            return
+        if echo[2] is not None:
+            try:
+                got = ap.decode_property(frame.payload).get('value')
+            except (ValueError, struct.error):
+                return
+            if got != echo[2]:
+                # An ACK may still accept the frame; without one the call reports both values.
+                self._echo_differs[p['index']] = (echo[2], got)
+                return
+        self._stats['acked'] += 1
+        self._pending = None
+        self._finish(p['index'], 0)
 
     def _on_ack(self, frame: ap.Frame) -> None:
         try:

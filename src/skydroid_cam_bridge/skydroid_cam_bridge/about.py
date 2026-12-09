@@ -13,8 +13,8 @@ PACKAGE_XML = 'src/skydroid_cam_bridge/package.xml'
 # (path under the workspace, intro blocks kept or None for all, sections left out) of each README of the guide.
 DOCS = (
     ('README.md', None, ()),
-    # The package's tool list and document index name files the browser cannot open; its Logs repeats the workspace's.
-    ('src/skydroid_cam_bridge/README.md', 1, ('Logs',)),
+    # The package's tool list and document index name files the browser cannot open.
+    ('src/skydroid_cam_bridge/README.md', 1, ()),
 )
 GUIDE_MARK = '<!-- guide -->'
 

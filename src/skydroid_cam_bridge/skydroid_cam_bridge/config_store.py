@@ -70,7 +70,7 @@ RETIRED_CAMERA_KEYS = (
     'video.stall_deadline_s', 'media.user', 'media.password', 'media.url', 'identity.mac',
     'recording.folder', 'recording.max_mb', 'recording.segment_s', 'recording.format', 'recording.min_free_mb',
     'mavlink.system_id', 'gimbal.look_at', 'identity.uid', 'rangefinder.rate_hz', 'mount.xyz', 'mount.rpy',
-    'tf.prefix', 'tf.publish')
+    'tf.prefix', 'tf.publish', 'ros.param_prefix')
 # The tf.frames switches set false where a file contains tf.publish false.
 TF_FRAME_SWITCHES = ('child', 'optical', 'rangefinder')
 RETIRED_SETTING_KEYS = frozenset(('video.output_enabled', 'thermal.lid_correction', 'attitude_stream_hz',
@@ -83,12 +83,12 @@ IDENTITY_KEYS = ('ip', 'port', 'camera_port', 'top.local_port', 'ai.local_port',
                  'mavlink.endpoint.port',
                  'mavlink.camera_component_id', 'mavlink.gimbal_component_id',
                  'tf.base_frame', 'tf.parent_frame', 'tf.child_frame', 'tf.world_frame', 'tf.rangefinder_frame',
-                 'ros.namespace', 'ros.param_prefix', 'ros.names', 'video.streams.<stream>.optical_frame',
+                 'ros.namespace', 'ros.names', 'video.streams.<stream>.optical_frame',
                  'video.streams.<stream>.sinks', 'media.port')
 # Files of one unit, such as its calibration: a preset carries them only with include_address, as the keys above.
 UNIT_FILE_KEYS = ('video.streams.<stream>.calibration',)
-# Per-camera ROS names, parameter prefix and TF frames: no two cameras share them, so a copy takes its own defaults.
-OWN_ROS_KEYS = ('ros.namespace', 'ros.param_prefix', 'ros.names', 'tf.child_frame', 'tf.rangefinder_frame',
+# Per-camera ROS names and TF frames: no two cameras share them, so a copy takes its own defaults.
+OWN_ROS_KEYS = ('ros.namespace', 'ros.names', 'tf.child_frame', 'tf.rangefinder_frame',
                 'video.streams.<stream>.optical_frame')
 # The unit record the bridge writes: a preset never carries it, include_address or not.
 SECRET_KEYS = ('identity',)
@@ -1432,6 +1432,7 @@ class ConfigStore:
             if copy_from is not None:
                 source = {k: v for k, v in self.load_camera(copy_from).items() if k not in NOT_CAMERA_KEYS}
                 strip_secrets(source)
+                retire_block(source)
                 for key in ('ip', 'port', 'profile', MAVLINK_LINK_KEY) + UNIQUE_KEYS:
                     _pop_pruned(source, key)
                 for key in OWN_ROS_KEYS:

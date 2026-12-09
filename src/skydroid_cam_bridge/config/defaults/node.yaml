@@ -19,13 +19,13 @@ discovery:                              # search for cameras that have no camera
 control_plane:                          # control socket of the core service
   path: ''                              # socket path; the standard location by default
 web:                                    # web UI
-  port: 8781                            # TCP port of the web page
-  bind: 0.0.0.0                         # address the web page listens on
+  port: 8781                            # TCP port of the web UI
+  bind: 0.0.0.0                         # address the web UI listens on
   mjpeg_fps: 10.0                       # preview frame rate cap, frames per second, above 0 and up to 30
   mjpeg_quality: 70                     # preview JPEG quality, percent, 1 to 100
 recording:                              # pictures and videos saved to System storage
   folder: ~/skydroid_media              # media folder of every camera: an absolute path or one starting with ~
   max_mb: 0                             # size cap of the media folder, MB; System storage saving is refused or stopped at it; 0 no cap
-  segment_s: 60                         # video file length, s, 1 to 3600
+  segment_s: 0                          # video file length, s, 0 to 3600; 0 no split
   format: mp4                           # video file type: mp4 or mkv
   min_free_mb: 500                      # free disk space below which System storage saving is refused, MB
