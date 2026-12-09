@@ -119,6 +119,7 @@ BOOT_ID=""
 ATTEMPT=1
 INTERRUPTED=0
 RESUMED=0
+OPT_NO_RESUME=0
 REBOOT_BEFORE=""
 REBOOT_PENDING=0
 REBOOT_LIST=""
@@ -193,10 +194,11 @@ join_by() {
 
 usage() {
     cat << 'EOF'
-Usage: ./install.sh [--attached | --detached] [--dry-run]
+Usage: ./install.sh [--attached | --detached] [--no-resume] [--dry-run]
 Installs skydroid_bridge on this host, or updates the install. On a terminal it first asks whether to run attached or detached.
   --attached  runs in this terminal without asking
   --detached  runs in tmux session skydroid-setup without asking
+  --no-resume arms no resume after a reboot; a caller that runs the install again after it passes it
   --dry-run   prints every host change and every manifest record; changes nothing
   --resume    continues the armed run after a reboot; skydroid-setup-resume.service passes it
 Exit codes: 0 complete, 1 a step failed, 2 usage error, 3 reboot pending, 4 refused,
@@ -210,6 +212,7 @@ parse_args() {
             --attached) OPT_ATTACHED=1 ;;
             --detached) OPT_DETACHED=1 ;;
             --resume)   OPT_RESUME=1 ;;
+            --no-resume) OPT_NO_RESUME=1 ;;
             --dry-run)  DRY_RUN=1 ;;
             -h|--help)  usage; exit 0 ;;
             *) say "argument  $1 unknown. Run ./install.sh --help." >&2; return 2 ;;
@@ -301,6 +304,29 @@ sudo_run() {
     fi
     [[ -z "${out}" ]] || printf '%s\n' "${out}" >&2
     return "${rc}"
+}
+
+# One password at the start of a run; the refresher keeps it until the run ends.
+sudo_begin() {
+    local rc
+    (( ! DRY_RUN )) || return 0
+    if sudo -n true 2> /dev/null; then
+        start_refresher
+        return 0
+    fi
+    if ! { : < /dev/tty; } 2> /dev/null; then
+        err "sudo  password required, no terminal. Run ./install.sh in a terminal."
+        return 1
+    fi
+    [[ -z "${SKYDROID_IN_SESSION:-}" ]] || { : > "${SUDO_WAIT}"; } 2> /dev/null
+    sudo -p '  [sudo] password for %u: ' true
+    rc=$?
+    rm -f -- "${SUDO_WAIT}" 2> /dev/null
+    if (( rc != 0 )); then
+        err "sudo  authentication failed. Run ./install.sh again."
+        return 1
+    fi
+    start_refresher
 }
 
 # The refresher holds no lock descriptor, so the lock frees when this run ends or hands over.
@@ -579,6 +605,10 @@ arm_run() {
     if [[ -z "${BOOT_ID}" ]]; then
         err "resume  boot id unreadable at ${BOOT_ID_FILE}"
         return 1
+    fi
+    if (( OPT_NO_RESUME )); then
+        linger_on || rc=1
+        return "${rc}"
     fi
     if ! write_record 0; then
         err "resume  ${RECORD} not written"
@@ -2569,6 +2599,7 @@ print_summary() {
     if (( ! DRY_RUN )) && [[ "${STEP_STATE[msgs]:-}" == run ]]; then say "skydroid_msgs  another account: source ${MSGS_BASE}/setup.bash"; fi
     if (( REBOOT_PENDING )); then
         l="reboot  required by ${REBOOT_LIST}. Run sudo reboot; the setup resumes after it."
+        (( ! OPT_NO_RESUME )) || l="reboot  required by ${REBOOT_LIST}. Run sudo reboot, then the install again."
         say "${l}"
         OUTCOME+=("${l}")
     fi
@@ -2584,9 +2615,11 @@ finish() {
     local code="$1"
     if (( ! DRY_RUN )); then
         if (( REBOOT_PENDING )); then
-            BOOT_ID="$(read_boot_id)"
-            INTERRUPTED=0
-            write_record 1 > /dev/null || err "resume  ${RECORD} not written"
+            if (( ! OPT_NO_RESUME )); then
+                BOOT_ID="$(read_boot_id)"
+                INTERRUPTED=0
+                write_record 1 > /dev/null || err "resume  ${RECORD} not written"
+            fi
             code=3
         else
             disarm_if_mine
@@ -2654,6 +2687,10 @@ run_setup() {
         exit 4
     fi
     mark_step preflight run
+    if ! sudo_begin; then
+        handoff_refused
+        exit 4
+    fi
     lock_and_log
     for s in shell baseline tmux rosdep resolve apt pip build msgs config media certificate units entries network \
         permission services legacy verify; do

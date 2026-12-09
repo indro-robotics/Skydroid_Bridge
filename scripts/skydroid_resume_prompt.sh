@@ -8,12 +8,14 @@ _skydroid_prompt_tmux() {
     if [ -n "${SKYDROID_TMUX_SOCKET:-}" ]; then tmux -L "${SKYDROID_TMUX_SOCKET}" "$@"; else tmux "$@"; fi
 }
 
-# Returns 0 on yes; end of input reads as no.
+# Returns 0 on yes; end of input reads as no, and Enter as yes when $2 is y.
 _skydroid_prompt_ask() {
-    local ans
+    local ans hint="(y/n)"
+    [ "${2:-}" = y ] && hint="(y/n, Enter = y)"
     while :; do
-        read -r -p "$1 (y/n): " ans || { echo; return 1; }
+        read -r -p "$1 ${hint}: " ans || { echo; return 1; }
         ans="${ans//[^A-Za-z]/}"
+        [ -z "${ans}" ] && [ "${2:-}" = y ] && return 0
         case "${ans,,}" in
             y|yes) return 0 ;;
             n|no)  return 1 ;;
@@ -199,7 +201,14 @@ _skydroid_prompt_main() {
         elif [ "${earlier}" = 0 ]; then
             echo "${subject}  stopped before the end. Run ${ws}/install.sh."
         else
-            echo "${subject}  resume did not start. Run ${ws}/install.sh."
+            if [ "${dry}" = 1 ]; then
+                echo "Skydroid Bridge install in progress. Continue? (y/n, Enter = y)"
+            elif [ "${attached}" = 0 ] && _skydroid_prompt_ask "Skydroid Bridge install in progress. Continue?" y; then
+                attached=1
+                /bin/bash "${ws}/install.sh"
+            else
+                echo "${subject}  paused. Run ${ws}/install.sh."
+            fi
         fi
     done
 

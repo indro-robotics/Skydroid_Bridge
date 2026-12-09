@@ -23,7 +23,7 @@ The bridge requires these components, none of which the installer installs.
 
 ## Install, update and uninstall
 
-The installer and the uninstaller run in the workspace folder as the user the services run as, without sudo; the installer prompts for the sudo password when a step needs it.
+The installer and the uninstaller run in the workspace folder as the user the services run as, without sudo; the installer asks for the sudo password once, at the start of the run, when sudo needs one.
 
 | Command | Effect |
 |---|---|
@@ -140,7 +140,7 @@ The bridge runs as these systemd units.
 | `skydroid_ros.service` | while ROS service is on | the ROS adapter: topics, services, TF frames and images of every camera |
 | `skydroid_webui.socket` | always | ports 8781 and 8782 of the web UI |
 | `skydroid_webui.service` | from the first connection | the web UI |
-| `skydroid-setup-resume.service` | after a reboot during a setup | resumes the setup |
+| `skydroid-setup-resume.service` | after a reboot during a setup | resumes the setup where sudo needs no password |
 
 ## MAVLink
 

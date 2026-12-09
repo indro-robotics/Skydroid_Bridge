@@ -118,6 +118,11 @@ boot() {
         [[ "$(record_key reboot)" != 1 ]] || echo "skydroid setup  waits for a reboot. Run sudo reboot."
         return 0
     fi
+    # A password has nobody to answer it at boot: the next terminal offers the resume instead.
+    if ! sudo -n true 2>/dev/null; then
+        echo "skydroid setup  resume waits for a terminal login"
+        return 0
+    fi
     # A record without reboot=1 belongs to a run the reboot cut; the second cut in a row stops the resume.
     if [[ "$(record_key reboot)" != 1 ]]; then
         n="$(record_key interrupted)"

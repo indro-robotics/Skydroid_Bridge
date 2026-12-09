@@ -6,7 +6,7 @@ This document covers installing skydroid_bridge on the host, updating it, the se
 
 The host needs JetPack 6, ROS 2 Humble and git-lfs before the install, as the [workspace README](../README.md#requirements) lists them.
 
-The installer refuses to start unless the host runs Ubuntu 22.04 with ROS 2 Humble in `/opt/ros/humble` and the packages.ros.org apt source, `python3` is `/usr/bin/python3`, the workspace path contains only `A-Z a-z 0-9 . _ / -`, 2 GB are free on its disk, no other program is bound to the web UI ports and no other user or workspace has an install on the host. Run it as the user the services run as, never with sudo; it prompts for the sudo password when a step needs it.
+The installer refuses to start unless the host runs Ubuntu 22.04 with ROS 2 Humble in `/opt/ros/humble` and the packages.ros.org apt source, `python3` is `/usr/bin/python3`, the workspace path contains only `A-Z a-z 0-9 . _ / -`, 2 GB are free on its disk, no other program is bound to the web UI ports and no other user or workspace has an install on the host. Run it as the user the services run as, never with sudo; it asks for the sudo password once, at the start of the run, when sudo needs one.
 
 ## Install
 
@@ -28,6 +28,7 @@ On a terminal it first prompts for the run mode; Enter selects Detached, which k
 |---|---|
 | `./install.sh --attached` | attached without the question |
 | `./install.sh --detached` | detached without the question |
+| `./install.sh --attached --no-resume` | attached; a pending reboot arms no resume, for a setup that runs the install again after the reboot |
 | `./install.sh --dry-run` | prints every change it would make; changes nothing |
 | `tmux attach -t skydroid-setup` | returns to a detached setup |
 
@@ -44,7 +45,7 @@ A run installs the packages the workspace needs, builds the workspace, creates t
 | 0 | complete |
 | 1 | a step failed; the summary names it and its FIX line |
 | 2 | usage error |
-| 3 | reboot pending; the setup resumes after the reboot |
+| 3 | reboot pending; the setup resumes after the reboot, except with `--no-resume` |
 | 4 | refused before any change: a requirement unmet, run as root, another setup running, an install of another user or workspace, an interrupted uninstall, a web UI port in use by another program, or the vehicle armed |
 | 10 | detached setup still running |
 | 130 | stopped by a signal |
@@ -55,7 +56,7 @@ The install adds the MAVLink adapter only on a host with mavlink-router installe
 
 ## Reboot and resume
 
-When a package needs a reboot, the summary reads `reboot  required by <packages>. Run sudo reboot; the setup resumes after it.` After the reboot the setup resumes in tmux session `skydroid-setup`, also with nobody logged in. The next terminal announces a resumed or finished setup and offers to attach; a resumed setup that needs the sudo password prompts for it in that session. After two consecutive runs interrupted by a reboot or power loss, the setup stops and the next terminal names the command to run it again.
+When a package needs a reboot, the summary reads `reboot  required by <packages>. Run sudo reboot; the setup resumes after it.` Where sudo needs no password, the setup resumes after the reboot in tmux session `skydroid-setup`, also with nobody logged in, and the next terminal announces a resumed or finished setup and offers to attach. Where sudo needs a password, the next terminal offers to continue the install, which asks for the run mode and the password, then runs to the end. After two consecutive runs interrupted by a reboot or power loss, the setup stops and the next terminal names the command to run it again.
 
 ## Update
 
