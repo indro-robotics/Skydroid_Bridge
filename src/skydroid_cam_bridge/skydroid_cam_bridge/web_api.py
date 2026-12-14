@@ -7532,6 +7532,8 @@ CONTROL_TEXTS = (
     ('mavlink-gimbal-id', CAMERA_LABELS['mavlink.gimbal_component_id'], PLAIN_HELP['mavlink.gimbal_component_id']),
     ('router-manage', mavlink_router.MANAGE_LABEL, ''),
     ('names-gimbal', 'Gimbal Control / Topics', 'Gimbal topics, services and action. The TF frames stay.'),
+    ('names-status', 'Status Information', 'Camera state, settings, zoom, recording and photo topics. The TF frames and '
+     'the images stay.'),
     ('router-path', 'Router file', "Empty: the running router's file."),
     ('router-save', 'Save router file', 'The MAVLink router reads the file at its next start.'),
     ('router-restore', 'Restore router file', 'Also unlinks the MAVLink camera.'),

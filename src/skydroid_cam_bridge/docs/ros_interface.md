@@ -18,8 +18,6 @@ ros2 topic pub --qos-reliability reliable --qos-durability transient_local /skyd
 
 The gimbal tracks the point until a new point, a clear, `gimbal/stop`, `gimbal/center` or another command. An empty `frame_id` or a NaN coordinate clears the point and returns the gimbal to the manual mode. A frame without a transform to `tf.world_frame` logs one warning and keeps the last point TF gave.
 
-The camera's own image tracker is a separate feature under `camera/track/`.
-
 ## Support
 
 The Support column of the tables below names what the camera's profile must have. A topic, service, action or parameter of a feature the profile lacks is absent.
@@ -43,8 +41,6 @@ The Support column of the tables below names what the camera's profile must have
 | thermal | a thermal palette setting | c12, c12ai, c13, c14, c14pro |
 | vignetting | EXT, a thermal stream and the correction in the profile | c12, c12ai, c13, c14, c14pro |
 | calibration | a main stream without electronic image stabilisation | every profile except c01, c01pro |
-| image tracker | GOT and SUM, or the AI tracker | c11, c12, c12ai, c13, c14pro; C14LITE of c14 |
-| AI tracker | the AI channel's tracking function | c12ai, c13, c14pro; C12PRO of c12, C14LITE of c14 |
 | AI targets | the AI channel's target list | c12ai, c14pro; C14LITE of c14 |
 | landing | the AI channel's precise landing detection | c12ai; C12PRO of c12 |
 | rangefinder | SLR | c13, c14, c14pro |
@@ -104,7 +100,6 @@ The node publishes these topics per camera.
 
 The `gimbal/state` field `condition` carries the gimbal watch as one of `CONDITION_UNKNOWN`, `CONDITION_HOLDING`, `CONDITION_NOT_HOLDING`, `CONDITION_PROTECTION` (the motors stopped because the gimbal's motion is blocked), `CONDITION_REPEATING_SETUP`, `CONDITION_NO_ATTITUDE`, `CONDITION_SETTLING`, `CONDITION_CALIBRATING`, `CONDITION_SELF_TEST`, `CONDITION_LIMIT_WARNING` or `CONDITION_BOOT_MODE`; `condition_reported` is true where the camera reported it and false where the watch derived it.
 
-
 The `status` entry is named after the namespace without its leading `/`, `skydroid/<camera>` by default, with the model as hardware id. Its level is ERROR while the camera link is down or a gimbal fault is present (motion blocked, not holding, repeating its setup, no attitude), WARN when the attitude stream is more than 1 s old, else OK.
 
 Its values are every key of the camera state, `settings.<key>` per setting, `stream.<stream>` with the relay URL, `camera_stream.<stream>` with the camera URL, `state.attitude_age_s` and `state.position_age_s` with the ages of the TF pose, and `pointing.mode`. The state value `recording_targets` contains each target's state, refusal and host folder use, and `card_s` and `host_s` are the seconds since that target started recording, 0 while it is off. The values `yaw`, `pitch`, `roll` and `limits` follow REP 103.
@@ -150,9 +145,6 @@ The node offers these services per camera.
 | `camera/set_settings` | SetSettings | settings | several settings, one frame per tag; answers the failed keys and the readback of each written key |
 | `camera/list_settings` | ListSettings | settings | every setting with value, allowed values and unit; `reload` re-reads the camera first |
 | `camera/correct_vignetting` | std_srvs/Trigger | vignetting | one thermal vignetting correction; the reply names the camera's answer |
-| `camera/track/start` | TrackStart | image tracker; AI tracker for `MODE_RECTANGLE`; c14pro for `MODE_INDEX` | starts the image tracker; a rectangle without the AI channel tracks its centre and answers `approximated` |
-| `camera/track/stop` | std_srvs/Trigger | image tracker | ends the image tracker |
-| `camera/track/ai_enable` | std_srvs/SetBool | AI tracker | AI recognition on or off; the reply states when only cancel took effect |
 | `rangefinder/measure` | MeasureRange | rangefinder | one range and the world point; success false out of range |
 | `rangefinder/enable` | std_srvs/SetBool | rangefinder | true reads the range every 500 ms, each read on `rangefinder/range`; saved to the camera file |
 | `system/info` | GetSystemInfo | all | model, firmware, hardware, gimbal version, uid, ip, gateway |

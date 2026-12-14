@@ -2834,7 +2834,7 @@
         const f = n.closest('div.field');
         if (f && paths.some((p) => matches(n.getAttribute('data-path'), p))) marked.add(f);
       });
-      ui.cameras.querySelectorAll('div.field:not([data-key="gimbal-names"])').forEach((f) => f.classList.toggle('changed', marked.has(f)));
+      ui.cameras.querySelectorAll('div.field:not(.names-group)').forEach((f) => f.classList.toggle('changed', marked.has(f)));
     }
 
     // An earlier apply's refusal leaves with the change it named, and when the field at dp changes again.
@@ -3988,17 +3988,23 @@
       // The gimbal names the camera can leave out; the TF frames are no names and stay.
       const gimbalKeys = list.filter((x) => x.switch === 'off' && x.name.indexOf('gimbal/') === 0).map((x) => x.name);
 
-      // One switch over every gimbal name, on while any of them is on; null for a camera without a gimbal name.
-      const gimbalRow = () => {
-        if (!gimbalKeys.length) return null;
-        const t = toggleInput(gimbalKeys.some((k) => !isOff(k)), { id: newId() });
-        t.addEventListener('change', () => setOffKeys(gimbalKeys, !t.checked));
-        const waits = stableText(offList().filter((k) => gimbalKeys.indexOf(k) >= 0)) !==
-          stableText(offNames(getPath(loaded[name], ['ros', 'off'])).filter((k) => gimbalKeys.indexOf(k) >= 0));
-        return el('div', { class: 'field' + (waits ? ' changed' : ''), 'data-key': 'gimbal-names' }, [
-          el('label', { for: t.id, text: pageLabel('names-gimbal', 'Gimbal Control / Topics'), title: pageHelp('names-gimbal') || null }),
+      // The state topics the camera can leave out.
+      const STATUS_NAMES = ['status', 'recording', 'camera/status', 'camera/settings', 'camera/zoom', 'camera/image_captured'];
+      const statusKeys = list.filter((x) => x.switch === 'off' && STATUS_NAMES.indexOf(x.name) >= 0).map((x) => x.name);
+
+      // One switch over a group of names, on while any of them is on; null for a camera that serves none of them.
+      const groupRow = (keys, group, label) => {
+        if (!keys.length) return null;
+        const t = toggleInput(keys.some((k) => !isOff(k)), { id: newId() });
+        t.addEventListener('change', () => setOffKeys(keys, !t.checked));
+        const waits = stableText(offList().filter((k) => keys.indexOf(k) >= 0)) !==
+          stableText(offNames(getPath(loaded[name], ['ros', 'off'])).filter((k) => keys.indexOf(k) >= 0));
+        return el('div', { class: 'field names-group' + (waits ? ' changed' : ''), 'data-key': group + '-names' }, [
+          el('label', { for: t.id, text: pageLabel('names-' + group, label), title: pageHelp('names-' + group) || null }),
           fieldBody([t])]);
       };
+      const groupRows = () => [groupRow(gimbalKeys, 'gimbal', 'Gimbal Control / Topics'),
+        groupRow(statusKeys, 'status', 'Status Information')].filter(Boolean);
 
       // The on switch of a name the camera can leave out.
       const offToggle = (key) => {
@@ -4025,7 +4031,7 @@
       };
 
       return { list: list, streamList: streamList, streamOfKey: streamOfKey, isOff: isOff, decodeGate: decodeGate,
-        rowGate: rowGate, fullNames: fullNames, hold: hold, offToggle: offToggle, row: row, gimbalRow: gimbalRow };
+        rowGate: rowGate, fullNames: fullNames, hold: hold, offToggle: offToggle, row: row, groupRows: groupRows };
     }
 
     const under = (n, ns) => n === ns || n.indexOf(ns + '/') === 0;
@@ -4192,8 +4198,7 @@
         else if (writesCamera(spec, set)) node = cameraKeyRow(spec, name, block, set);
         else if (spec.path === 'profile') node = keyRow(spec, dp, block, changeModel(name));
         else if (spec.type === 'names') {
-          const gimbal = names ? names.gimbalRow() : null;
-          if (gimbal) rows.push({ node: gimbal, basic: true, from: from, path: 'ros.off' });
+          (names ? names.groupRows() : []).forEach((g) => rows.push({ node: g, basic: true, from: from, path: 'ros.off' }));
           node = namesEditor(names, spec, name);
         } else node = keyRow(spec, dp, block, writer(block, spec.path, after(spec), spec));
         if (!node) return;

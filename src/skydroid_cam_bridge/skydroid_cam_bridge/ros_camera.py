@@ -26,7 +26,7 @@ from skydroid_msgs.msg import (CameraSettings, CameraStatus, CameraStream, Firmw
                                TrackTarget, TrackTargets, ZoomState)
 from skydroid_msgs.srv import (Capture, CaptureTo, DeleteMedia, FetchMedia, GetFirmwareStatus, GetSetting,
                                GetSystemInfo, ListMedia, ListSettings, MeasureRange, RecordTo, SetNetwork, SetPalette,
-                               SetSetting, SetSettings, SetZoom, TrackStart)
+                               SetSetting, SetSettings, SetZoom)
 
 from . import pointing as pt
 from . import profiles
@@ -60,7 +60,6 @@ PALETTES = {
 # Target type codes differ from the ai_protocol.AI_CLASSES bit order.
 AI_CLASSES = {0: 'multi_rotor_drone', 1: 'fixed_wing_drone', 2: 'person', 3: 'car'}
 
-STREAMS = {TrackStart.Request.STREAM_VISIBLE: 'visible', TrackStart.Request.STREAM_THERMAL: 'thermal'}
 
 AWB_NUDGES = ('plus', 'minus')
 # GimbalState mode codes as pointing.mode names them; a MAVLink setpoint reads as angle, heading_hold or rate.
@@ -449,9 +448,6 @@ class RosCamera:
             ('settings', ListSettings, 'camera/list_settings', self._srv_list_settings),
             ('vignetting', Trigger, 'camera/correct_vignetting',
              self._answered(camera.correct_vignetting, 'camera/correct_vignetting')),
-            ('track_start', TrackStart, 'camera/track/start', self._srv_track_start),
-            ('track_stop', Trigger, 'camera/track/stop', self._srv_track_stop),
-            ('ai_enable', SetBool, 'camera/track/ai_enable', self._srv_ai_enable),
             ('rangefinder', MeasureRange, 'rangefinder/measure', self._srv_measure),
             ('rangefinder', SetBool, 'rangefinder/enable', self._srv_ranging),
             (None, GetSystemInfo, 'system/info', self._srv_system_info),
@@ -1380,69 +1376,6 @@ class RosCamera:
         for i, f in enumerate(('offset_a_deg', 'offset_b_deg', 'offset_c_deg', 'offset_d_deg')):
             setattr(msg, f, _f(angles[i] if i < len(angles) else None))
         self._landing_pub.publish(msg)
-
-    def _srv_track_start(self, req, resp):
-        what = 'camera/track/start'
-        resp.approximated = False
-        stream = STREAMS.get(req.stream)
-        if stream is None:
-            return self._refuse(resp, what, f'stream {req.stream} unknown', 'Send STREAM_VISIBLE or STREAM_THERMAL.')
-        try:
-            if req.mode == TrackStart.Request.MODE_POINT:
-                if not (0.0 <= req.x <= 1.0 and 0.0 <= req.y <= 1.0):
-                    return self._refuse(resp, what, f'point ({req.x:.3f}, {req.y:.3f}) outside the image',
-                                        'Send x and y from 0 to 1.')
-                self.camera.track_point(req.x, req.y)
-            elif req.mode == TrackStart.Request.MODE_RECTANGLE:
-                box = (req.x0, req.y0, req.x1, req.y1)
-                if not all(0.0 <= v <= 1.0 for v in box) or req.x0 == req.x1 or req.y0 == req.y1:
-                    return self._refuse(resp, what, 'rectangle outside the image or empty',
-                                        'Send x0 y0 x1 y1 from 0 to 1 with nonzero size.')
-                resp.approximated = bool(self.camera.track_rect(*box))
-            elif req.mode == TrackStart.Request.MODE_INDEX:
-                track_index = getattr(self.camera, 'track_index', None)
-                if track_index is None:
-                    return self._refuse(resp, what, f'index tracking absent on {self.profile.model}',
-                                        'Send MODE_POINT or MODE_RECTANGLE.')
-                track_index(int(req.index))
-            else:
-                return self._refuse(resp, what, f'mode {req.mode} unknown', 'Send one of TrackStart MODE_*.')
-        except Exception as e:
-            resp.success = False
-            resp.message = self._failed(what, e)
-            return resp
-        resp.success = True
-        resp.message = f'{what}  rectangle sent as its centre point' if resp.approximated else ''
-        return resp
-
-    def _srv_track_stop(self, _req, resp):
-        what = 'camera/track/stop'
-        try:
-            ok = self.camera.stop_tracking() is not False
-        except Exception as e:
-            resp.success = False
-            resp.message = self._failed(what, e)
-            return resp
-        resp.success = ok
-        resp.message = f'{what}  ok' if ok else f'{what}  failed, {self._error()}'
-        return resp
-
-    def _srv_ai_enable(self, req, resp):
-        what = 'camera/track/ai_enable'
-        try:
-            result = self.camera.ai_enable(bool(req.data))
-        except Exception as e:
-            resp.success = False
-            resp.message = self._failed(what, e)
-            return resp
-        resp.success = result is not False
-        if not resp.success:
-            resp.message = f'{what}  failed, {self._error()}'
-        elif isinstance(result, str) and result:
-            resp.message = f'{what}  {"on" if req.data else "off"}, {result}'
-        else:
-            resp.message = f'{what}  {"on" if req.data else "off"}'
-        return resp
 
     def _target_point(self, metres):
         """Point on the optical axis in the world frame with a known vehicle pose, else in <name>_rangefinder."""

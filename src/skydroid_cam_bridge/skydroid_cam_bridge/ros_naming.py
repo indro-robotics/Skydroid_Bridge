@@ -72,9 +72,6 @@ CATALOGUE = (
     Entity('camera/list_settings', SERVICE, 'ListSettings', 'camera:settings', 'Every setting and its values.'),
     Entity('camera/correct_vignetting', SERVICE, 'std_srvs/Trigger', 'camera:vignetting',
            'One thermal vignetting correction.'),
-    Entity('camera/track/start', SERVICE, 'TrackStart', 'camera:track_start', 'Starts the image tracker.'),
-    Entity('camera/track/stop', SERVICE, 'std_srvs/Trigger', 'camera:track_stop', 'Ends the image tracker.'),
-    Entity('camera/track/ai_enable', SERVICE, 'std_srvs/SetBool', 'camera:ai_enable', 'AI recognition on or off.'),
     Entity('rangefinder/measure', SERVICE, 'MeasureRange', 'camera:rangefinder', 'One range and its world point.'),
     Entity('rangefinder/enable', SERVICE, 'std_srvs/SetBool', 'camera:rangefinder', 'Range reads on or off.'),
     Entity('system/info', SERVICE, 'GetSystemInfo', None, 'Model, firmware and address.'),
@@ -120,7 +117,8 @@ STREAM_NAMES = (('image_raw', TOPIC_OUT), ('image_raw/compressed', TOPIC_OUT), (
 # Stream names of earlier versions; a camera file may still list them in ros.names or ros.off.
 RETIRED_STREAM_NAMES = ('set_camera_info',)
 # Names of earlier versions outside the streams.
-RETIRED_NAMES = ('camera/track/point', 'camera/track/status', 'camera/zoom_rate')
+RETIRED_NAMES = ('camera/track/point', 'camera/track/status', 'camera/zoom_rate', 'camera/track/start',
+                 'camera/track/stop', 'camera/track/ai_enable')
 # The switch of each stream name: a video.streams.<stream> key, off for a ros.off entry, '' for none.
 STREAM_SWITCH = {'image_raw': 'raw', 'image_raw/compressed': 'compressed', 'camera_info': 'off', 'packets': 'packets',
                  'alive': 'off', 'video/status': 'off'}
