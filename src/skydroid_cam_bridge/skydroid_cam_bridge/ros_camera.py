@@ -17,7 +17,6 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Range
-from sensor_msgs.srv import SetCameraInfo
 from std_msgs.msg import Bool, Float32, String
 from std_srvs.srv import SetBool, Trigger
 
@@ -29,15 +28,14 @@ from skydroid_msgs.srv import (Capture, CaptureTo, DeleteMedia, FetchMedia, GetF
                                GetSystemInfo, ListMedia, ListSettings, MeasureRange, RecordTo, SetNetwork, SetPalette,
                                SetSetting, SetSettings, SetZoom, TrackStart)
 
-from . import calibration as cal
 from . import pointing as pt
 from . import profiles
 from . import vehicle_state as vs
 from .camera import RECORDING_DEFAULTS, RETIRED_SETTINGS, ZOOM_TIMEOUT_S, answer_text, targets_text
 from .config_store import get_path, switch_on
 from .top_protocol import LASER_RANGE_DM
-from .ros_naming import Names, calibration_streams, camera_features, child_frame_of, target_presence
-from .ros_tf import _finite, calibration_path, enu_yaw_deg, flu_deg
+from .ros_naming import Names, camera_features, child_frame_of, target_presence
+from .ros_tf import _finite, enu_yaw_deg, flu_deg
 
 ATTITUDE_STALE_S = 1.0
 NAN = float('nan')
@@ -357,7 +355,7 @@ class RosCamera:
     """Topics, services and parameters of the camera surface for one SkydroidCamera."""
 
     def __init__(self, node, name, camera, profile, cfg=None, vehicle_state=None, pointer=None, ai=None,
-                 control=None, workspace_root=None, relay_url=None, calibrations_dir=None, names=None):
+                 control=None, workspace_root=None, relay_url=None, names=None):
         """vehicle_state is the TF vehicle state; the ROS surface reads no MAVLink vehicle data.
 
         relay_url(stream) gives the relay URL of a stream every client shares, '' while the relay is down; names is
@@ -366,7 +364,6 @@ class RosCamera:
         cfg = cfg or {}
         self._control = LocalControl(control) if callable(control) else None
         self._root = Path(workspace_root) if workspace_root else None
-        self._calibrations_dir = calibrations_dir
         self._album_index = None
         self._album_folder = None
         self._album_lock = threading.Lock()
@@ -389,9 +386,6 @@ class RosCamera:
         self.ns = self.names.namespace
         self.param_prefix = f'{self.names.param_prefix}.settings.'
         self.enabled = ros_enabled(cfg)
-        streams = ((cfg.get('video') or {}).get('streams') or {}) if isinstance(cfg.get('video'), dict) else {}
-        # The calibration file each stream's camera file names; the running stream reads that file directly.
-        self._calibration_keys = {s: str(e.get('calibration') or '') for s, e in streams.items() if isinstance(e, dict)}
         self._log = node.get_logger().get_child(name)
         self._clock = time.monotonic
         self._param_lock = threading.RLock()
@@ -482,10 +476,6 @@ class RosCamera:
         for feature, srv_type, rel, handler in services:
             if has(feature, rel):
                 node.create_service(srv_type, t(rel), handler, callback_group=s)
-        for stream in calibration_streams(profile):
-            if on(f'{stream}/set_camera_info'):
-                node.create_service(SetCameraInfo, t(f'{stream}/set_camera_info'),
-                                    self._srv_set_camera_info(stream), callback_group=s)
         if self._control is not None:
             self._create_album_and_firmware()
 
@@ -494,53 +484,6 @@ class RosCamera:
             hook(self._on_camera_event)
         if ai is not None:
             self.attach_ai(ai)
-
-    def calibration_file(self, stream):
-        """<camera>_<stream>.yaml in the calibrations folder of the config root."""
-        return calibration_path(self.name, stream, self._calibrations_dir)
-
-    def _srv_set_camera_info(self, stream):
-        """Stores a committed calibration with the image orientation current at the commit."""
-        rel = f'{stream}/set_camera_info'
-
-        def refuse(resp, condition, way_out):
-            resp.success = False
-            resp.status_message = f'{rel}  refused - {condition}. {way_out}'
-            return resp
-
-        def handler(req, resp):
-            ci = req.camera_info
-            path = self.calibration_file(stream)
-            k = [float(v) for v in ci.k]
-            if not (ci.width > 0 and ci.height > 0 and k[0] > 0 and k[4] > 0 and k[8] == 1.0):
-                return refuse(resp, 'camera_info has no image size or focal length', 'Commit a solved calibration.')
-            orientation = cal.current_orientation(self._state())
-            info = {'width': int(ci.width), 'height': int(ci.height), 'camera_name': f'{self.name}_{stream}',
-                    'distortion_model': ci.distortion_model or 'plumb_bob', 'K': k,
-                    'D': [float(v) for v in ci.d], 'R': [float(v) for v in ci.r], 'P': [float(v) for v in ci.p]}
-            text = cal.info_text(info, orientation)
-            try:
-                if self._control is not None:
-                    # The core writes every settings file; the ROS adapter only passes it the text.
-                    stored = self._control.call('calibration_store', {'camera': self.name, 'stream': stream,
-                                                                      'text': text}) or {}
-                    path = Path(stored.get('path') or path)
-                else:
-                    cal.write_atomic(path, text)
-            except OSError as e:
-                return refuse(resp, f'not stored, {e.strerror or e}', 'Check the calibrations folder.')
-            except Exception as e:
-                resp.success = False
-                resp.status_message = f'{rel}  {e}'
-                return resp
-            o = orientation
-            resp.success = True
-            hint = '' if self._calibration_keys.get(stream) == path.name else \
-                f' Set video.streams.{stream}.calibration to {path.name}, then restart the camera to publish it.'
-            resp.status_message = (f'{rel}  {path.name} stored, {info["width"]}x{info["height"]}, '
-                                   f'quarter turns {o.quarter_turns}, mirror {str(o.mirror).lower()}.{hint}')
-            return resp
-        return handler
 
     def _topic(self, rel):
         return self.names.resolve(rel)

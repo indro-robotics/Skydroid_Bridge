@@ -759,12 +759,19 @@ class MavlinkRouter:
                 pass
 
     def save(self, text: str, path: Optional[str] = None) -> str:
-        """Writes the whole file after the parse check; returns the path written."""
+        """Writes the whole file after the parse check, unless it holds that text; returns its path."""
         path = path or self._target('router  save refused - MAVLink router not running. Start mavlink-router.')
         errs = check(text)
         if errs:
             raise Refused(f'router  save refused - {errs[0]}')
-        self._store(path, text if text.endswith('\n') or not text else text + '\n')
+        text = text if text.endswith('\n') or not text else text + '\n'
+        # A second write of the same text would replace the backup of the previous file.
+        try:
+            same = text == self.read(path)
+        except Refused:
+            same = False
+        if not same:
+            self._store(path, text)
         return path
 
     def restore(self) -> str:

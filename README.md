@@ -170,7 +170,7 @@ The MAVLink section of the Node tab links one camera and keeps its endpoint in t
 | `mavlink.router_manage` | Manage router file | `true` | `false` leaves the router file to hand edits |
 | `mavlink.router_conf` | Router file | the running router's file | a `.conf` file in a MAVLink router folder |
 
-With Manage router file on, linking, unlinking or removing the camera, a change of its address, model or Listening port, Save and restart router and Restore router file each restart the router, and the ground station link drops for about 2 s; [web_gui.md](src/skydroid_cam_bridge/docs/web_gui.md#node-tab) describes the router file controls.
+With Manage router file on, linking, unlinking or removing the camera, a change of its address, model or Listening port each restart the router, and the ground station link drops for about 2 s; [web_gui.md](src/skydroid_cam_bridge/docs/web_gui.md#node-tab) describes the router file controls.
 
 | QGC shows no camera | Fix |
 |---|---|

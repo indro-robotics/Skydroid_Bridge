@@ -121,10 +121,11 @@ CATALOGUE = (
 # Names under each stream base: each follows the base unless ros.names renames it as <stream>/<name>.
 STREAM_NAMES = (('image_raw', TOPIC_OUT), ('image_raw/compressed', TOPIC_OUT), ('camera_info', TOPIC_OUT),
                 ('packets', TOPIC_OUT), ('alive', TOPIC_OUT), ('video/status', SERVICE))
-CALIBRATION_NAME = ('set_camera_info', SERVICE)
+# Stream names of earlier versions; a camera file may still list them in ros.names or ros.off.
+RETIRED_STREAM_NAMES = ('set_camera_info',)
 # The switch of each stream name: a video.streams.<stream> key, off for a ros.off entry, '' for none.
 STREAM_SWITCH = {'image_raw': 'raw', 'image_raw/compressed': 'compressed', 'camera_info': 'off', 'packets': 'packets',
-                 'alive': 'off', 'video/status': 'off', 'set_camera_info': 'off'}
+                 'alive': 'off', 'video/status': 'off'}
 
 
 def parent_frame_of(parent=''):
@@ -297,9 +298,8 @@ def has_rangefinder(profile) -> bool:
 
 
 def stream_names(profile, stream: str) -> tuple:
-    """(name, kind) of every name under the base of stream; set_camera_info on a calibration stream only."""
-    calibrated = profile is None or stream in calibration_streams(profile)
-    return STREAM_NAMES + ((CALIBRATION_NAME,) if calibrated else ())
+    """(name, kind) of every name under the base of stream."""
+    return STREAM_NAMES
 
 
 def offered(profile) -> list:
@@ -329,6 +329,11 @@ def rename_keys(profile) -> tuple:
         if e.kind == STREAM:
             out += [f'{e.name}/{rel}' for rel, _ in stream_names(profile, e.name)]
     return tuple(out)
+
+
+def retired(key) -> bool:
+    """True for a ros.names key or ros.off entry of an earlier version: <stream>/<retired stream name>."""
+    return isinstance(key, str) and key.rpartition('/')[2] in RETIRED_STREAM_NAMES and '/' in key
 
 
 def off_keys(profile) -> tuple:
@@ -459,7 +464,7 @@ class Names:
         out = {}
         for e in offered(self.profile):
             if e.kind == STREAM:
-                for rel, kind in STREAM_NAMES + (CALIBRATION_NAME,):
+                for rel, kind in STREAM_NAMES:
                     out[f'{e.name}/{rel}'] = kind
             else:
                 out[e.name] = e.kind

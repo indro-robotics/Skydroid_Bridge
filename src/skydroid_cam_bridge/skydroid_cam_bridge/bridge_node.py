@@ -216,8 +216,7 @@ class BridgeNode(Node):
             ros_cam = RosCamera(self, unit.name, unit.camera, unit.profile, cfg=unit.cfg,
                                 vehicle_state=unit.tf_vehicle, pointer=unit.pointer, ai=unit.ai,
                                 control=self.control, workspace_root=self.workspace_root,
-                                relay_url=self._relay_url(unit.name), calibrations_dir=self.calibrations_dir,
-                                names=self._names(unit))
+                                relay_url=self._relay_url(unit.name), names=self._names(unit))
         except Exception as e:
             self.get_logger().error(f'{unit.name}.ros_camera  {e}')
             return

@@ -161,7 +161,6 @@ The node offers these services per camera.
 | `rangefinder/enable` | std_srvs/SetBool | rangefinder | true reads the range every 500 ms, each read on `rangefinder/range`; saved to the camera file |
 | `system/info` | GetSystemInfo | all | model, firmware, hardware, gimbal version, uid, ip, gateway |
 | `network/set` | SetNetwork | network | moves the camera to `ip` and verifies it there within 30 s; an empty gateway keeps the camera's own where it is in the new subnet, else takes host 11 of that subnet; `confirm` true required; renames the camera file |
-| `<stream>/set_camera_info` | sensor_msgs/SetCameraInfo | calibration stream | stores the calibration with the image orientation; published from the camera's next start |
 | `sync_time` | std_srvs/Trigger | clock | sets the camera clock to the host clock |
 | `refresh` | std_srvs/Trigger | all | re-reads every setting and republishes `camera/settings` |
 | `firmware/status` | GetFirmwareStatus | all | installed camera and gimbal versions, matching index entries and stored images; `check_server` queries the server |
@@ -224,7 +223,7 @@ These keys belong to the ROS branch: they name the camera's topics and services,
 |---|---|---|---|---|
 | `ros.namespace` | string | '' | | prefix of every relative name of the camera; `/skydroid/<camera>` by default |
 | `ros.names` | map | {} | | default name to name for each topic, service, action, stream base or `<stream>/<name>` that differs; a name with a leading `/` is full |
-| `ros.off` | string[] | [] | | default names of the topics, services and actions the camera does not create, `<stream>/alive`, `<stream>/video/status`, `<stream>/camera_info` and `<stream>/set_camera_info` included |
+| `ros.off` | string[] | [] | | default names of the topics, services and actions the camera does not create, `<stream>/alive`, `<stream>/video/status` and `<stream>/camera_info` included |
 | `tf.base_frame` | string | base_link | | vehicle body frame; the vehicle attitude and position are read from it; neither is read while it is empty |
 | `tf.parent_frame` | string | base_link | | frame the gimbal turns in, axes along the vehicle body |
 | `tf.child_frame` | string | '' | | frame that turns with the gimbal; `<camera>_camera_link` by default |
@@ -236,7 +235,7 @@ These keys belong to the ROS branch: they name the camera's topics and services,
 | `gimbal.track.min_horiz_m` | double | 2.0 | m | below this horizontal distance to the tracked point the yaw stays fixed |
 | `state.position_hold_s` | double | 5.0 | s | a tracked point keeps its bearing this long after the TF pose goes stale, then the gimbal stops |
 
-A camera is active while it creates at least one name: a topic, service or action of the tables, `<stream>/alive`, `<stream>/video/status` or `<stream>/set_camera_info` not in `ros.off`, `<stream>/image_raw`, `<stream>/image_raw/compressed` or `<stream>/packets` while its switch `raw`, `compressed` or `packets` is on, or `<stream>/camera_info` while it is not in `ros.off` and `raw` or `compressed` of its stream is on. An active camera reserves its namespace, every name under it and each of its own names, switched on or off, with `ros.enabled` true or false. Another active camera is refused when its namespace equals, contains or lies under that namespace, or when one of its names equals a reserved name or lies under the namespace. A camera with every name switched off reserves no namespace and no name. The names of one camera differ from each other, switched on or off, and two cameras never share a camera frame, an optical frame or a rangefinder frame.
+A camera is active while it creates at least one name: a topic, service or action of the tables, `<stream>/alive` or `<stream>/video/status` not in `ros.off`, `<stream>/image_raw`, `<stream>/image_raw/compressed` or `<stream>/packets` while its switch `raw`, `compressed` or `packets` is on, or `<stream>/camera_info` while it is not in `ros.off` and `raw` or `compressed` of its stream is on. An active camera reserves its namespace, every name under it and each of its own names, switched on or off, with `ros.enabled` true or false. Another active camera is refused when its namespace equals, contains or lies under that namespace, or when one of its names equals a reserved name or lies under the namespace. A camera with every name switched off reserves no namespace and no name. The names of one camera differ from each other, switched on or off, and two cameras never share a camera frame, an optical frame or a rangefinder frame.
 
 ### Camera keys
 

@@ -58,7 +58,7 @@ private:
   rclcpp::Publisher<foxglove_msgs::msg::CompressedVideo>::SharedPtr packet_pub_;
   rclcpp::SubscriptionBase::SharedPtr zoom_sub_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_;
-  // Read once at start; the bridge serves set_camera_info, so the node offers none.
+  // Read once at start.
   std::optional<sensor_msgs::msg::CameraInfo> calibration_;
 
   // A launch refusal sets record_host false before discovery, so no subscriber receives that event.

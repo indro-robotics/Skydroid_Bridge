@@ -1031,7 +1031,8 @@ def _validate_ros_names(name: str, block: dict, profile, errs: _Errors) -> None:
     for key, value in (raw.items() if isinstance(raw, Mapping) else ()):
         path = f'{p}ros.names.{key}'
         if key not in offered:
-            errs.add(path, f'{key} is not a name {model} serves')
+            if not ros_naming.retired(key):
+                errs.add(path, f'{key} is not a name {model} serves')
         elif value not in (None, '') and ros_naming.name_refusal(value):
             errs.add(path, f'{key} name {_value_text(value)} is not a ROS name. {ROS_NAME_WAY}')
     off = get_path(block, 'ros.off', None)
@@ -1040,7 +1041,7 @@ def _validate_ros_names(name: str, block: dict, profile, errs: _Errors) -> None:
     elif off:
         switched = set(ros_naming.off_keys(profile))
         for entry in off:
-            if entry not in switched:
+            if entry not in switched and not ros_naming.retired(entry):
                 errs.add(p + 'ros.off', f'{entry} is not a name {model} switches')
     streams = ros_naming.profile_streams(profile, block)
     for key in FRAME_KEYS + tuple(f'video.streams.{s}.optical_frame' for s in streams):
@@ -5370,8 +5371,8 @@ class WebApi:
         return 200, jsonable({'ok': True, 'text': str(out or ''), 'path': state.get('path')})
 
     def router_save(self, body) -> tuple:
-        """Writes the router file whole {text, confirm} after a parse check, then restarts the router; the previous
-        file is kept as .bak."""
+        """Writes the router file whole {text, confirm} after a parse check; the previous file is kept as .bak. The
+        router reads the file at its next start."""
         refused = self._router_held('router', 'save the router file') or self._confirmed(body, 'router')
         if refused:
             return refused
@@ -5379,14 +5380,15 @@ class WebApi:
             return 400, {'ok': False, 'message': 'router  body is not {text}. Send the whole file.'}
         if len(body['text'].encode('utf-8')) > ROUTER_TEXT_MAX:
             return 413, {'ok': False, 'message': f'router  file over {ROUTER_TEXT_MAX} bytes. Shorten it.'}
+        before = self._router_text()
         ok, out = self._router_call('router', 'save', body['text'])
         if not ok:
             return out
-        return self._router_written(out, 'saved')
+        return self._router_written(out, 'saved', before)
 
     def router_restore(self, body) -> tuple:
         """Unlinks the MAVLink camera, writes back the router file as it was before the bridge first wrote it
-        {confirm}, then restarts the router and each unlinked camera."""
+        {confirm}, then restarts each unlinked camera. The router reads the file at its next start."""
         refused = (self._router_held('router', 'restore the router file')
                    or self._confirmed(body, 'router'))
         if refused:
@@ -5409,10 +5411,11 @@ class WebApi:
                     except Exception as e:
                         return self._write_failed(e, camera=name, path=config_store.MAVLINK_LINK_KEY)
                     moved.append(name)
+        before = self._router_text()
         ok, out = self._router_call('router', 'restore')
         if not ok:
             return out
-        status, reply = self._router_written(out, 'restored', 'router')
+        status, reply = self._router_written(out, 'restored', before)
         notes = self._restart_each(moved)
         if moved:
             reply = dict(reply, message='. '.join(m for m in [reply['message']] + notes if m))
@@ -5429,19 +5432,21 @@ class WebApi:
                 notes.append(str(reply.get('message') or f'{name}  not restarted. Restart {name} to apply.'))
         return notes
 
-    def _router_written(self, out, done: str, what: str = 'router') -> tuple:
-        """The reply of a router file write and of the router restart that applies it."""
+    def _router_text(self) -> Optional[str]:
+        """The router file text; None when it cannot be read."""
+        ok, out = self._router_call('router', 'read')
+        return str(out or '') if ok else None
+
+    def _router_written(self, out, done: str, before: Optional[str]) -> tuple:
+        """The reply of a router file write: the line names the file and when the router reads it; before is the text
+        the write replaced."""
         out = dict(out) if isinstance(out, Mapping) else {'path': str(out or '')}
         where = out.get('path') or 'file'
-        ok, failed = self._router_call('router restart', 'restart')
-        if not ok:
-            status, reply = failed
-            # The restart reply opens with its own head, 'router' or 'router restart'; the line names the router once.
-            text = str(reply.get('message') or '')
-            head, _, rest = text.partition('  ')
-            inner = f'{head[len("router"):].strip()} {rest}'.strip() if rest and head.startswith('router') else text
-            return status, jsonable(dict(out, ok=False, message=f'{what}  {where} {done}; {inner}'))
-        return 200, jsonable(dict(out, ok=True, message=''))
+        if before is not None and before == self._router_text():
+            return 200, jsonable(dict(out, ok=True, message=f'router  {where} unchanged'))
+        line = f'router  {where} {done}, read at the next mavlink-router start'
+        log.info(line)
+        return 200, jsonable(dict(out, ok=True, message=line))
 
     def _mavlink_refusal(self, what: str, then: str = 'switch MAVLink on') -> Optional[tuple]:
         """409 while no MAVLink router is installed or none runs, the latter's way out ending in then; None while one
@@ -5597,28 +5602,40 @@ class WebApi:
         if not all(callable(getattr(self.context, op, None)) for op in ('camera_write', 'node_write')):
             return self._not_served('apply')
         with self._save_lock:
-            try:
-                st = self._apply_state()
-            except Exception as e:
-                return self._config_error(e)
-            conflicts = self._apply_conflicts(draft, st)
-            if conflicts:
-                return 409, jsonable({'ok': False, 'conflicts': conflicts,
-                                      'message': f'apply  refused - {_count(len(conflicts), "setting")} changed '
-                                                 'elsewhere. Check them, then apply.'})
-            try:
-                plan = self._apply_plan(draft, st)
-            except Exception as e:
-                return self._schema_error(e)
-            if plan.errors:
-                return 422, jsonable({'ok': False, 'errors': plan.errors,
-                                      'message': f'apply  refused - {_count(len(plan.errors), "refused value")}. '
-                                                 'Correct them, then apply.'})
-            if not draft.confirm:
-                return 200, jsonable({'ok': True, 'plan': {'changes': plan.changes, 'effects': plan.effects,
-                                                           'confirm': plan.confirm_text()},
-                                      'message': f'apply  {_count(len(plan.changes), "change")}'})
-            return self._apply_run(plan, st, remote, host, page)
+            status, reply = self._apply_checked(draft, remote, host, page)
+        if draft.confirm:
+            source = f', from {remote}' if remote else ''
+            if reply.get('ok'):
+                log.info(f'apply  {_count(len(reply.get("applied") or []), "change")} applied{source}')
+            else:
+                log.warning(f'{reply.get("message")}{source}')
+        return status, reply
+
+    def _apply_checked(self, draft: 'ApplyDraft', remote, host: str, page: str) -> tuple:
+        """The reply of an apply under the save lock: a refusal, the plan, or with confirm true the result of its
+        writes."""
+        try:
+            st = self._apply_state()
+        except Exception as e:
+            return self._config_error(e)
+        conflicts = self._apply_conflicts(draft, st)
+        if conflicts:
+            return 409, jsonable({'ok': False, 'conflicts': conflicts,
+                                  'message': f'apply  refused - {_count(len(conflicts), "setting")} changed '
+                                             'elsewhere. Check them, then apply.'})
+        try:
+            plan = self._apply_plan(draft, st)
+        except Exception as e:
+            return self._schema_error(e)
+        if plan.errors:
+            return 422, jsonable({'ok': False, 'errors': plan.errors,
+                                  'message': f'apply  refused - {_count(len(plan.errors), "refused value")}. '
+                                             'Correct them, then apply.'})
+        if not draft.confirm:
+            return 200, jsonable({'ok': True, 'plan': {'changes': plan.changes, 'effects': plan.effects,
+                                                       'confirm': plan.confirm_text()},
+                                  'message': f'apply  {_count(len(plan.changes), "change")}'})
+        return self._apply_run(plan, st, remote, host, page)
 
     def _services_on(self) -> dict:
         """{ros, mavlink: on} of each adapter service the bridge reports."""
@@ -7514,8 +7531,9 @@ CONTROL_TEXTS = (
     ('mavlink-camera-id', CAMERA_LABELS['mavlink.camera_component_id'], PLAIN_HELP['mavlink.camera_component_id']),
     ('mavlink-gimbal-id', CAMERA_LABELS['mavlink.gimbal_component_id'], PLAIN_HELP['mavlink.gimbal_component_id']),
     ('router-manage', mavlink_router.MANAGE_LABEL, ''),
+    ('names-gimbal', 'Gimbal', 'Gimbal topics, services and action. The TF frames stay.'),
     ('router-path', 'Router file', "Empty: the running router's file."),
-    ('router-save', 'Save and restart router', ''),
+    ('router-save', 'Save router file', 'The MAVLink router reads the file at its next start.'),
     ('router-restore', 'Restore router file', 'Also unlinks the MAVLink camera.'),
     ('errors-panel', 'Refused values', ''),
     ('service-ros', 'ROS service', ''),

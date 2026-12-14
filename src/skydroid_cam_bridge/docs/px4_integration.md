@@ -182,7 +182,7 @@ Delete a block written by hand for the camera before switching Manage router fil
 
 > Each mavlink-router restart drops the ground station link for about 2 s.
 
-A hand-written `skydroid_` block keeps its port, the camera's block takes the next free one, and the core log names the hand-written block as not managed by the bridge. To give the port back to the camera, delete the hand-written block in the editor, press Save and restart router, then set Listening port to that port.
+A hand-written `skydroid_` block keeps its port, the camera's block takes the next free one, and the core log names the hand-written block as not managed by the bridge. To give the port back to the camera, delete the hand-written block in the editor, press Save router file, then set Listening port to that port; its Apply rewrites the block and restarts the router.
 
 ## Link check
 

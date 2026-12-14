@@ -12,7 +12,6 @@ import json
 import logging
 import math
 import os
-import re
 import socket
 import stat
 import struct
@@ -55,7 +54,7 @@ CONFIG_LIST_KINDS = {'config_camera_create': 'created', 'config_camera_delete': 
                      'config_camera_rebuild': 'rebuilt', 'presets_apply': 'rebuilt', 'config_camera_follow': 'renamed'}
 OPS = ('status', 'config_load', 'reload', 'restart_camera', 'discover', 'set_found_address',
        'profiles', 'cameras', 'settings', 'action', 'record_select', 'store_settings', 'media_folder',
-       'set_media_folder', 'calibration_store', 'router_hold') + PRESET_OPS + MEDIA_OPS + FIRMWARE_OPS + SESSION_OPS + \
+       'set_media_folder', 'router_hold') + PRESET_OPS + MEDIA_OPS + FIRMWARE_OPS + SESSION_OPS + \
     HOST_OPS + ADAPTER_OPS + CONFIG_OPS + ('subscribe_status',)
 # Version of the session protocol; an adapter of another version exits and names the restart.
 API_VERSION = 1
@@ -116,8 +115,6 @@ STATUS_HZ_MAX = 10.0
 MAX_LINE_BYTES = 4 << 20
 # The camera's own error arrives before this: its longest call plus 2 s for the core.
 CALL_TIMEOUT_S = CALL_BOUND_S + 2.0
-CALIBRATION_STREAM_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
-CALIBRATION_MAX_BYTES = 64 << 10
 RELOAD_TIMEOUT_S = 30.0
 # Address check of Add camera plus the reads and the camera restart around it.
 ONBOARD_CONFIRM_TIMEOUT_S = 60.0
@@ -844,8 +841,12 @@ class ControlPlaneServer:
             raise PermissionError('service_set refused - adapters do not switch units. Use the web UI or skydroidctl.')
         if self._switcher is None:
             self._switcher = services.Switcher()
-        line = self._switcher.set(_need(args, 'name'), _need(args, 'action'), remote=args.get('remote'),
-                                  armed=self._any_armed(), requester=client)
+        try:
+            line = self._switcher.set(_need(args, 'name'), _need(args, 'action'), remote=args.get('remote'),
+                                      armed=self._any_armed(), requester=client)
+        except services.Refused as e:
+            self.log.warning(str(e))
+            raise
         self.log.info(line)
         return line
 
@@ -1206,24 +1207,6 @@ class ControlPlaneServer:
         if not callable(fn):
             raise ValueError('media folder  not served by this bridge. Update the workspace, then restart.')
         return fn(args.get('value'))
-
-    def _op_calibration_store(self, args: dict) -> dict:
-        """Writes <camera>_<stream>.yaml of a committed calibration into the calibrations folder of the config root."""
-        from . import calibration as cal
-        from .config_store import CALIBRATIONS_DIR, config_root
-        name, stream, text = str(_need(args, 'camera')), str(_need(args, 'stream')), _need(args, 'text')
-        self._handle(name)
-        if not CALIBRATION_STREAM_RE.match(stream):
-            raise ValueError(f'calibration_store  stream {stream!r} invalid. Send the stream name.')
-        if not isinstance(text, str) or len(text.encode('utf-8')) > CALIBRATION_MAX_BYTES:
-            raise ValueError(f'calibration_store  text is not a string up to {CALIBRATION_MAX_BYTES} bytes. '
-                             'Send the calibration file.')
-        store = getattr(self.context, 'store', None)
-        folder = Path(store.calibrations_dir) if store is not None else config_root() / CALIBRATIONS_DIR
-        path = folder / f'{name}_{stream}.yaml'
-        cal.write_atomic(path, text)
-        self.log.info(f'{name}/{stream}  calibration {path} stored from {self.client()}')
-        return {'file': path.name, 'path': str(path)}
 
     def _op_record_select(self, args: dict) -> dict:
         """recording.card and recording.host of one camera, applied to the running camera and its camera file."""

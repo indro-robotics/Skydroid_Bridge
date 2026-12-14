@@ -1619,14 +1619,30 @@
 
   const APPLY_ROUTE = '/api/apply';
 
+  // A confirm refused sooner than this was answered by the browser, which shows no dialog once dialogs are blocked.
+  const CONFIRM_BLOCKED_MS = 150;
+  const CONFIRM_BLOCKED = 'apply  not sent - browser blocked the confirmation. Allow dialogs for this page, then apply.';
+  const APPLY_CANCELLED = 'apply  cancelled. Changes still wait.';
+
   // The plan, one confirm when it names an effect or extra adds a line, then the apply; null on a cancelled confirm.
   async function applyRun(body, extra) {
     const r = await Sky.api('POST', APPLY_ROUTE, Object.assign({}, body, { confirm: false }));
     if (!r.ok || !isObj(r.plan)) return r;
     const effects = Array.isArray(r.plan.effects) ? r.plan.effects : [];
     const text = [typeof r.plan.confirm === 'string' ? r.plan.confirm : '', extra || ''].filter(Boolean).join(' ');
-    if ((effects.length || extra) && !root.confirm(text)) return null;
+    if (effects.length || extra) {
+      const asked = Date.now();
+      if (!root.confirm(text)) {
+        return Date.now() - asked < CONFIRM_BLOCKED_MS ? { ok: false, blocked: true, message: CONFIRM_BLOCKED } : null;
+      }
+    }
     return Sky.api('POST', APPLY_ROUTE, Object.assign({}, body, { confirm: true }));
+  }
+
+  // The line of an apply that changed nothing or stopped part way, for the card head; '' for an apply that ran whole.
+  function applyNote(r) {
+    if (r === null) return APPLY_CANCELLED;
+    return r.ok ? '' : String(r.message || 'apply  failed');
   }
 
   // An apply reply that moves the page to another address or reloads it; no readback runs.
@@ -1643,7 +1659,7 @@
 
   // cancelled, applied, partial (applied in part before a failure), stale (changed elsewhere), refused or failed.
   function applyKind(r) {
-    if (r === null) return 'cancelled';
+    if (r === null || r.blocked) return 'cancelled';
     if (r.ok) return 'applied';
     if (Array.isArray(r.failed)) return 'partial';
     if (Array.isArray(r.conflicts) && r.conflicts.length) return 'stale';
@@ -1742,6 +1758,10 @@
     // The router file as the editor contains it, kept across redraws until Save or a reload.
     let routerDraft = null;
     let routerBusy = false;
+    // The reply line of the last router file save or restore, shown under its buttons.
+    let routerNote = null;
+    // The line of the last Apply that did not run whole, shown under the card head.
+    let applyLine = '';
     // The camera linked to MAVLink as GET /api/mavlink reports it; null where this bridge serves no such route.
     let link = null;
     let applying = false;
@@ -1820,7 +1840,7 @@
 
     // The readback lines under the card head; every control of the card greyed while its Apply runs.
     function paintBusy() {
-      paintReadback(ui.readback, rb.lines('node'));
+      paintReadback(ui.readback, (applyLine ? [{ key: 'apply', bad: true, text: applyLine }] : []).concat(rb.lines('node')));
       greyCard(ui.card, ui.sections, greyed());
     }
 
@@ -1929,10 +1949,11 @@
 
     async function routerCall(subject, method, route, body) {
       routerBusy = true;
+      routerNote = null;
       draw();
       const r = await Sky.api(method, route, body);
-      // An ok reply carries a message only for a camera a restore could not restart.
       if (!r.ok || r.message) log(subject, r);
+      routerNote = r.message ? { ok: !!r.ok, message: String(r.message) } : null;
       routerBusy = false;
       if (r.ok) await loadRouter();
       else draw();
@@ -2169,18 +2190,14 @@
       editor0.value = routerDraft !== null ? routerDraft : v.text;
       editor0.addEventListener('input', () => { routerDraft = editor0.value; });
       const save = el('button', { type: 'button', id: 'btn-router-save', class: 'primary',
-        text: textOf('router-save', 'Save and restart router'), disabled: routerBusy || !v.readable,
+        text: textOf('router-save', 'Save router file'), disabled: routerBusy || !v.readable,
         title: helpOf('router-save'),
-        onclick: () => {
-          if (!root.confirm('Save router file and restart MAVLink router? ' +
-            'Ground station link drops for about 2 s.')) return undefined;
-          return routerCall('router', 'PUT', ROUTES.routerFile, { text: editor0.value, confirm: true });
-        } });
+        onclick: () => routerCall('router', 'PUT', ROUTES.routerFile, { text: editor0.value, confirm: true }) });
       const restore = el('button', { type: 'button', id: 'btn-router-restore',
         text: textOf('router-restore', 'Restore router file'), disabled: routerBusy || !v.running,
         title: helpOf('router-restore'),
         onclick: () => {
-          if (!root.confirm('Restore router file and restart MAVLink router? MAVLink camera unlinks and restarts; ' +
+          if (!root.confirm('Restore router file? MAVLink camera unlinks and restarts; ' +
             'ground station link drops for about 2 s.')) return undefined;
           return routerCall('router', 'POST', RESTORE_ROUTE, { confirm: true });
         } });
@@ -2203,7 +2220,9 @@
         el('div', { class: 'subfold-body' }, [
           v.readable || !(v.running || v.operator) ? editor0
             : el('div', { class: 'muted', text: 'Router file not readable' }),
-          el('div', { class: 'row' }, [save, restore])])]);
+          el('div', { class: 'row' }, [save, restore]),
+          routerNote ? el('div', { class: 'notice' + (routerNote.ok ? '' : ' bad'), 'data-notice': 'router-reply' },
+            [el('span', { text: routerNote.message })]) : null])]);
       fold.open = !!SkyUI.load(ROUTER_FOLD, false);
       fold.addEventListener('toggle', () => SkyUI.save(ROUTER_FOLD, !!fold.open));
       return rows.concat([field, fold]);
@@ -2398,11 +2417,13 @@
       const extra = routerKey && router && routerDraft !== null && routerDraft !== router.text
         ? 'Unsaved editor changes are discarded.' : '';
       applying = true;
+      applyLine = '';
       pushDue = false;
       draw();
       const r = await applyRun(applyBody(sent), extra);
       const mark = reqSeq;
       applying = false;
+      applyLine = applyNote(r);
       const kind = applyKind(r);
       if (kind === 'cancelled') {
         draw();
@@ -2447,6 +2468,7 @@
     // Every field back at its value in force, the refusals of the page and the readback lines cleared.
     function discard() {
       if (greyed()) return;
+      applyLine = '';
       draft.clear();
       editor.clearMarks();
       Object.keys(fieldMarks).forEach((k) => delete fieldMarks[k]);
@@ -2648,6 +2670,9 @@
     const picks = new Set();
     // The card whose Apply request runs: a camera name, or search for the Camera search card.
     let applyingCard = '';
+    // The line of each card's last Apply that did not run whole, shown under the card head.
+    const applyLines = {};
+    const noteLines = (card) => (applyLines[card] ? [{ key: 'apply', bad: true, text: applyLines[card] }] : []);
     // The readback of each card after its Apply, and the reads it runs on, each with its request number.
     const rb = readbackStore();
     const reads = { seq: {}, files: null, pending: [], node: null };
@@ -2809,7 +2834,7 @@
         const f = n.closest('div.field');
         if (f && paths.some((p) => matches(n.getAttribute('data-path'), p))) marked.add(f);
       });
-      ui.cameras.querySelectorAll('div.field').forEach((f) => f.classList.toggle('changed', marked.has(f)));
+      ui.cameras.querySelectorAll('div.field:not([data-key="gimbal-names"])').forEach((f) => f.classList.toggle('changed', marked.has(f)));
     }
 
     // An earlier apply's refusal leaves with the change it named, and when the field at dp changes again.
@@ -2851,11 +2876,11 @@
 
     function paintCards() {
       paintHead(SEARCH, ui.applySearch, ui.discardSearch, ui.resetAllSearch);
-      paintReadback(ui.searchReadback, rb.lines(SEARCH));
+      paintReadback(ui.searchReadback, noteLines(SEARCH).concat(rb.lines(SEARCH)));
       greyCard(ui.searchSection, ui.searchBody, cardBusy(SEARCH));
       if (!cardUi || cardUi.name !== selected) return;
       paintHead(selected, cardUi.apply, cardUi.discard, cardUi.resetAll);
-      paintReadback(cardUi.lines, rb.lines(selected));
+      paintReadback(cardUi.lines, noteLines(selected).concat(rb.lines(selected)));
       greyCard(cardUi.node, cardUi.node, cardBusy(selected));
     }
 
@@ -3938,15 +3963,15 @@
         if (streamList(key) || streamOfKey(key)) render();
       }
 
-      function setOff(key, off) {
-        const next = offList().filter((k) => k !== key);
-        if (off) next.push(key);
+      function setOffKeys(keys, off) {
+        const next = offList().filter((k) => keys.indexOf(k) < 0);
+        if (off) keys.forEach((k) => next.push(k));
         next.sort();
         const after = clone(block);
         setPath(after, ['ros', 'off'], next);
         const clash = off ? null : rosClash(name, after);
         if (clash) {
-          refuseClash(name + '.ros.off.' + key, clash, null);
+          refuseClash(name + '.ros.off.' + keys[0], clash, null);
           render();
           return;
         }
@@ -3954,9 +3979,26 @@
         if (stableText(next) !== stableText(offNames(w))) setPath(block, ['ros', 'off'], next);
         else if (w === undefined) deletePruned(block, ['ros', 'off']);
         else setPath(block, ['ros', 'off'], clone(w));
-        markDirty(name + '.ros.off.' + key);
+        keys.forEach((k) => markDirty(name + '.ros.off.' + k));
         render();
       }
+
+      const setOff = (key, off) => setOffKeys([key], off);
+
+      // The gimbal names the camera can leave out; the TF frames are no names and stay.
+      const gimbalKeys = list.filter((x) => x.switch === 'off' && x.name.indexOf('gimbal/') === 0).map((x) => x.name);
+
+      // One switch over every gimbal name, on while any of them is on; null for a camera without a gimbal name.
+      const gimbalRow = () => {
+        if (!gimbalKeys.length) return null;
+        const t = toggleInput(gimbalKeys.some((k) => !isOff(k)), { id: newId() });
+        t.addEventListener('change', () => setOffKeys(gimbalKeys, !t.checked));
+        const waits = stableText(offList().filter((k) => gimbalKeys.indexOf(k) >= 0)) !==
+          stableText(offNames(getPath(loaded[name], ['ros', 'off'])).filter((k) => gimbalKeys.indexOf(k) >= 0));
+        return el('div', { class: 'field' + (waits ? ' changed' : ''), 'data-key': 'gimbal-names' }, [
+          el('label', { for: t.id, text: pageLabel('names-gimbal', 'Gimbal'), title: pageHelp('names-gimbal') || null }),
+          fieldBody([t])]);
+      };
 
       // The on switch of a name the camera can leave out.
       const offToggle = (key) => {
@@ -3983,7 +4025,7 @@
       };
 
       return { list: list, streamList: streamList, streamOfKey: streamOfKey, isOff: isOff, decodeGate: decodeGate,
-        rowGate: rowGate, fullNames: fullNames, hold: hold, offToggle: offToggle, row: row };
+        rowGate: rowGate, fullNames: fullNames, hold: hold, offToggle: offToggle, row: row, gimbalRow: gimbalRow };
     }
 
     const under = (n, ns) => n === ns || n.indexOf(ns + '/') === 0;
@@ -4149,8 +4191,11 @@
         if (linkChoice && spec.path === 'transport') node = linkRow(name, block, entry);
         else if (writesCamera(spec, set)) node = cameraKeyRow(spec, name, block, set);
         else if (spec.path === 'profile') node = keyRow(spec, dp, block, changeModel(name));
-        else if (spec.type === 'names') node = namesEditor(names, spec, name);
-        else node = keyRow(spec, dp, block, writer(block, spec.path, after(spec), spec));
+        else if (spec.type === 'names') {
+          const gimbal = names ? names.gimbalRow() : null;
+          if (gimbal) rows.push({ node: gimbal, basic: true, from: from, path: 'ros.off' });
+          node = namesEditor(names, spec, name);
+        } else node = keyRow(spec, dp, block, writer(block, spec.path, after(spec), spec));
         if (!node) return;
         rows.push({ node: node, basic: !!spec.basic, from: from, path: spec.path });
       });
@@ -4750,6 +4795,8 @@
     // A camera renamed: the page view, the files in force and the changes waiting go by the new name.
     function renameCamera(from, to) {
       if (from === to) return;
+      if (has(applyLines, from)) applyLines[to] = applyLines[from];
+      delete applyLines[from];
       [params, loaded].forEach((p) => {
         if (!isObj(p)) return;
         if (isObj(p[from])) p[to] = p[from];
@@ -4912,12 +4959,14 @@
       const linked = !!now && now.connected === true;
       applying = true;
       applyingCard = card;
+      delete applyLines[card];
       paintLive();
       drawSearch();
       const r = await applyRun(applyBody(sent));
       const mark = reqSeq;
       applying = false;
       applyingCard = '';
+      if (applyNote(r)) applyLines[card] = applyNote(r);
       drawSearch();
       const kind = applyKind(r);
       if (kind === 'cancelled') {
@@ -4961,6 +5010,7 @@
     // Discard changes of the top bar: every field back at its value in force, the refused values cleared.
     function discard() {
       if (applying) return;
+      Object.keys(applyLines).forEach((k) => delete applyLines[k]);
       cams().forEach((cam) => { if (isObj(loaded[cam]) && !rb.busy(cam)) params[cam] = clone(loaded[cam]); });
       draft.entries().filter((e) => !rb.busy(e.scope === 'node' ? SEARCH : e.camera))
         .forEach((e) => draft.drop(e.scope, e.camera, e.path));
@@ -4977,6 +5027,7 @@
     // Fields back at their values in force; refusals and readback lines cleared.
     function discardCard(name) {
       if (applying || cardBusy(name)) return;
+      delete applyLines[name];
       discardCamera(name);
       serverErrors = serverErrors.filter((e) => errorCamera(params || {}, e.path) !== name);
       Object.keys(camMarks).forEach((k) => { if (k.indexOf(name + '.') === 0) delete camMarks[k]; });
@@ -4988,6 +5039,7 @@
     // Discard changes of the Camera search card.
     function discardSearch() {
       if (applying || cardBusy(SEARCH)) return;
+      delete applyLines[SEARCH];
       draft.entries().filter((e) => e.scope === 'node').forEach((e) => draft.drop('node', '', e.path));
       search.clearMarks();
       rb.clear(SEARCH);
@@ -5145,6 +5197,7 @@
       if (!r.ok || r.message) log('remove camera', r);
       if (!r.ok) return;
       discardCamera(name);
+      delete applyLines[name];
       selected = '';
       await adoptFile();
     }
