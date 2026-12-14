@@ -582,7 +582,10 @@ user_bus() {
 resume_unit_on() {
     local content r rc=0
     content="$(render "${WS}/systemd/${RESUME_UNIT}.in" resume)" || return 1
-    [[ -d "${USER_UNIT_DIR}" ]] || run mkdir -p -- "${USER_UNIT_DIR}" || return 1
+    if [[ ! -d "${USER_UNIT_DIR}" ]]; then
+        manifest_add meta user_unit_dir_created "${USER_UNIT_DIR}" || return 1
+        run mkdir -p -- "${USER_UNIT_DIR}" || return 1
+    fi
     put_item user "${USER_UNIT_DIR}/${RESUME_UNIT}" 0644 unit "${RESUME_UNIT}" user <<< "${content}"
     r=$?
     (( r != 1 )) || return 1
@@ -1361,6 +1364,7 @@ shell_block() {
     else
         manifest_add block "${file}" pending "${BLOCK_BEGIN}" "${BLOCK_END}" || return 1
     fi
+    [[ -e "${file}" || -L "${file}" ]] || manifest_add meta bashrc_created "${file}" || return 1
     shell_write "${target}" "${new}" "${BLOCK_BEGIN}" "${BLOCK_LINE}" "${BLOCK_END}" || return 1
     manifest_add block "${file}" added "${BLOCK_BEGIN}" "${BLOCK_END}" || return 1
     ok "shell  hook block written to ${file}"
@@ -1391,6 +1395,7 @@ login_guard() {
         cur="${cur%.}"
     fi
     [[ -z "${cur}" || "${cur}" == *$'\n' ]] || cur+=$'\n'
+    [[ -e "${lf}" || -L "${lf}" ]] || manifest_add meta login_file_created "${lf}" || return 1
     shell_write "${target}" "${cur}${GUARD_LINE}"$'\n' "${GUARD_LINE}" || return 1
     manifest_add block "${lf}" added "${GUARD_MARK}" || return 1
     ok "shell  ${lf} sources ~/.bashrc"

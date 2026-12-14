@@ -97,8 +97,9 @@ cd <workspace>
 | `./uninstall.sh --dry-run` | prints the plan and changes nothing |
 | `./uninstall.sh --remove-router-endpoints` | removes the MAVLink router endpoints the bridge manages also with Manage router file off |
 
-- On a host with mavlink-router, it first removes the MAVLink router endpoints the bridge manages and restarts the router once. With Manage router file off on the Node tab it leaves the router file unchanged, and the plan and the closing lines name the file.
+- On a host with mavlink-router, it first removes the MAVLink router endpoints the bridge manages and restarts the router once, then deletes the `.bak` copy of the router file when that copy holds the endpoints. With Manage router file off on the Node tab it leaves the router file unchanged, and the plan and the closing lines name the file.
 - It removes the items above, the workspace `build`, `install` and `log` folders it created, the service and video logs and the packages it installed, except what the bullets below keep.
+- A `~/.bashrc` or `~/.profile` the install created is deleted when only whitespace remains once its lines are removed, and a `~/.config/systemd/user` folder it created is deleted when empty.
 - Items and packages present before the first install are kept, and the closing lines list them.
 - The media folder, the camera settings folder, a split `config/cameras.yaml.bak`, the setup logs under `run_logs/setup/` and the stored firmware under `run_logs/firmware/` are kept; the closing lines name their paths.
 - Libraries, headers, GStreamer plugins and build tools the install added remain installed; the `left in place` line names them with the command that removes them.

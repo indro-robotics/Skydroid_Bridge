@@ -973,7 +973,7 @@ other_run_logs() {
     local d
     for d in "${WS_REC}"/run_logs/*; do
         [[ -e "${d}" ]] || continue
-        case "${d##*/}" in services|video|media|snapshots|thumbnails|setup) continue ;; esac
+        case "${d##*/}" in services|video|video_ros|media|snapshots|thumbnails|setup) continue ;; esac
         printf '%s\n' "${d}"
     done
 }
@@ -1028,7 +1028,7 @@ plan_fix() { plan_say "          FIX: $*"; }
 
 print_plan() {
     local i u note
-    local -a units=() uunits=() files=() dirs=() profiles=() blocks=() purge=() aptrm=() pip=() linger=() logs=()
+    local -a units=() uunits=() files=() dirs=() profiles=() blocks=() purge=() aptrm=() pip=() linger=() logs=() made=()
     local -A sysset=()
     for i in "${!I_ACT[@]}"; do
         [[ "${I_CAT[i]}" == remove ]] || continue
@@ -1046,8 +1046,12 @@ print_plan() {
     for u in "${SYSTEM_UNITS[@]}"; do [[ -z "${sysset[${u}]:-}" ]] || { units+=("${u}"); unset "sysset[${u}]"; }; done
     for u in "${!sysset[@]}"; do units+=("${u}"); done
     if [[ "${MODE}" == manifest ]]; then
-        for u in "${WS_REC}/run_logs/services" "${WS_REC}/run_logs/video" "${REC_CACHES[@]}"; do
-            [[ ! -e "${u}" ]] || logs+=("${u}")
+        for u in "${WS_REC}/run_logs/services" "${WS_REC}/run_logs/video" "${WS_REC}/run_logs/video_ros" "${REC_CACHES[@]}"; do
+            [[ ! -e "${u}" ]] || holds_media "${u}" || logs+=("${u}")
+        done
+        for u in bashrc_created:.bashrc login_file_created:.profile user_unit_dir_created:.config/systemd/user; do
+            note="${HOME_DIR}/${u#*:}"
+            [[ "$(manifest_meta "${u%%:*}" 2> /dev/null)" == "${note}" && -e "${note}" && ! -L "${note}" ]] && made+=("${note}")
         done
     fi
     plan_say "uninstall  plan for ${WS_REC}, user ${USER_NAME}"
@@ -1062,7 +1066,7 @@ print_plan() {
         plan_line "router  skipped, ${ROUTER_SKIP}"
         plan_fix "${ROUTER_SKIP_FIX}"
     fi
-    [[ -z "${ROUTER_FILE}" ]] || plan_line "remove  router endpoints of the bridge in ${ROUTER_FILE}; mavlink-router restarts once"
+    [[ -z "${ROUTER_FILE}" ]] || plan_line "remove  router endpoints of the bridge in ${ROUTER_FILE} and its backup ${ROUTER_FILE}.bak while it holds them; mavlink-router restarts once"
     (( ${#units[@]} == 0 )) || plan_line "remove  units  $(join_by ', ' "${units[@]}")"
     (( ${#uunits[@]} == 0 )) || plan_line "remove  user units  $(join_by ', ' "${uunits[@]}")"
     (( ${#files[@]} == 0 )) || plan_line "remove  files  $(join_by ', ' "${files[@]}")"
@@ -1074,6 +1078,7 @@ print_plan() {
     (( ${#pip[@]} == 0 )) || plan_line "remove  pip  $(join_by ', ' "${pip[@]}")"
     (( ${#linger[@]} == 0 )) || plan_line "disable  linger  ${linger[*]}"
     (( ${#logs[@]} == 0 )) || plan_line "remove  service logs and caches  $(join_by ', ' "${logs[@]}")"
+    (( ${#made[@]} == 0 )) || plan_line "remove  when left empty, made by the install  $(join_by ', ' "${made[@]}")"
     for i in "${!I_ACT[@]}"; do
         [[ "${I_CAT[i]}" == needed && -n "${I_NOTE[i]}" ]] || continue
         note="${I_NOTE[i]}"
@@ -1242,6 +1247,22 @@ step_router() {
         return 0
     fi
     (( DRY_RUN )) || ok "router  endpoints of the bridge removed from ${ROUTER_FILE}, mavlink-router restarted"
+    drop_router_backup
+}
+
+# Deletes <router file>.bak once it holds bridge endpoints and the router file none: every router write keeps the previous file there.
+drop_router_backup() {
+    local bak="${ROUTER_FILE}.bak" as=user pat="^[[:space:]]*${ROUTER_MARK}[[:space:]]*\$"
+    (( ! ROUTER_ROOT )) || as=root
+    [[ -f "${bak}" && ! -L "${bak}" ]] || return 0
+    if (( ! DRY_RUN )); then
+        grep -qE "${pat}" -- "${bak}" 2> /dev/null || return 0
+        ! grep -qE "${pat}" -- "${ROUTER_FILE}" 2> /dev/null || return 0
+    fi
+    if ! change "${as}" rm -f -- "${bak}"; then
+        warn "router  ${bak} not deleted: $(last_line "${CHANGE_OUT}")"
+        if [[ "${as}" == root ]]; then fix "sudo rm ${bak}"; else fix "rm ${bak}"; fi
+    fi
 }
 
 step_permission() {
@@ -1322,6 +1343,7 @@ step_units() {
         change user "${SYSTEMCTL[@]}" --user daemon-reload
         for u in "${usr[@]}"; do change user "${SYSTEMCTL[@]}" --user reset-failed "${u}"; done
     fi
+    drop_user_unit_dir
     for scope in system user; do
         if [[ "${scope}" == system ]]; then set -- "${sys[@]}"; else set -- "${usr[@]}"; fi
         for u in "$@"; do
@@ -1610,9 +1632,21 @@ step_linger() {
     fi
 }
 
-# Deletes a service state folder that is no manifest item; a failure fails the step.
+# Succeeds for a folder that is or holds a media folder.
+holds_media() {
+    local m p
+    p="$(norm_path "$1")"
+    for m in "${MEDIA_ROOTS[@]}"; do
+        m="$(norm_path "${m}")"
+        [[ "${m}" == "${p}" || "${m}" == "${p}"/* ]] && return 0
+    done
+    return 1
+}
+
+# Deletes a service state folder that is no manifest item; a failure fails the step. A folder that holds a media folder stays.
 remove_state_dir() {
     [[ -e "$1" || -L "$1" ]] || return 1
+    ! holds_media "$1" || return 1
     change user rm -rf -- "$1"
     if (( ! DRY_RUN )) && [[ -e "$1" || -L "$1" ]]; then
         err "workspace  $1 not deleted: $(last_line "${CHANGE_OUT}")"
@@ -1625,7 +1659,7 @@ step_workspace() {
     local d
     remove_step_items workspace
     if [[ "${MODE}" == manifest ]]; then
-        for d in "${WS_REC}/run_logs/services" "${WS_REC}/run_logs/video" "${REC_CACHES[@]}"; do
+        for d in "${WS_REC}/run_logs/services" "${WS_REC}/run_logs/video" "${WS_REC}/run_logs/video_ros" "${REC_CACHES[@]}"; do
             if remove_state_dir "${d}"; then DELETED+=("${d}"); fi
         done
     fi
@@ -1689,7 +1723,39 @@ step_last() {
     done
     (( DRY_RUN || ${#edited[@]} == 0 )) || ok "shell  setup lines removed from $(join_by ', ' "${edited[@]}")"
     remove_step_items last
+    drop_created_file bashrc_created "${HOME_DIR}/.bashrc" && DELETED+=("${HOME_DIR}/.bashrc")
+    drop_created_file login_file_created "${HOME_DIR}/.profile" && DELETED+=("${HOME_DIR}/.profile")
     report_deleted state "${DELETED[@]}"
+}
+
+# Deletes a shell file the install created once only whitespace remains in it: drop_created_file <meta key> <file>.
+drop_created_file() {
+    local f="$2" text
+    [[ "${MODE}" == manifest && "$(manifest_meta "$1" 2> /dev/null)" == "${f}" ]] || return 1
+    [[ -f "${f}" && ! -L "${f}" ]] || return 1
+    if (( DRY_RUN )); then
+        text="$(manifest_block_strip "${f}" "${MANIFEST_BLOCK_BEGIN}" "${MANIFEST_BLOCK_END}" | manifest_block_strip /dev/stdin "${MANIFEST_GUARD_MARK}")" || return 1
+    else
+        text="$(cat -- "${f}")" || return 1
+    fi
+    [[ -z "${text//[[:space:]]/}" ]] || return 1
+    if ! change user rm -f -- "${f}"; then
+        warn "shell  ${f} not deleted: $(last_line "${CHANGE_OUT}")"
+        fix "rm ${f}"
+        return 1
+    fi
+    (( ! DRY_RUN ))
+}
+
+# Deletes the user unit folder the install created and its default.target.wants, each only while empty.
+drop_user_unit_dir() {
+    local dir="${HOME_DIR}/.config/systemd/user" d
+    [[ "${MODE}" == manifest && "$(manifest_meta user_unit_dir_created 2> /dev/null)" == "${dir}" ]] || return 0
+    for d in "${dir}/default.target.wants" "${dir}"; do
+        [[ -d "${d}" && ! -L "${d}" ]] || continue
+        (( DRY_RUN )) || [[ -z "$(ls -A -- "${d}" 2> /dev/null)" ]] || continue
+        change user rmdir -- "${d}" || warn "units  ${d} not deleted: $(last_line "${CHANGE_OUT}")"
+    done
 }
 
 # Deletes the manifest folder after a complete run; otherwise keeps the failed items in it for the next run.
