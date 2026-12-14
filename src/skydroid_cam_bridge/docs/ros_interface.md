@@ -69,9 +69,7 @@ The node subscribes to these topics per camera, each reliable with depth 10 unle
 | `gimbal/angle` | GimbalAngleCmd | deg, `FRAME_VEHICLE` or `FRAME_EARTH` | angle; yaw for `FRAME_EARTH` | angle target; `slew_dps` 0 or NaN uses `gimbal.slew_dps` |
 | `gimbal/track` | geometry_msgs/PointStamped | m, `header.frame_id`; reliable, depth 1 | yaw | points the gimbal at the point ([Point tracking](#point-tracking)) |
 | `gimbal/ptz` | std_msgs/String | PTZ name | gimbal | sends one PTZ code |
-| `camera/zoom_rate` | std_msgs/Float32 | sign: below 0 out, 0 stop, above 0 in | zoom | continuous zoom at `zoom.continuous_hz`; stops after `zoom.cmd_timeout_s` without a message |
 | `zoom_cmd` | std_msgs/String | preset name | zoom; presets zoom steps; `tele`, `wide` lens | `original` (alias `0x`), `1x` to `4x`, `in`, `out`, `tele`, `wide` |
-| `camera/track/point` | geometry_msgs/Point | x, y 0 to 1, top-left origin | image tracker | starts the camera's image tracker at the point |
 
 A yaw value sent to a pitch-only gimbal is dropped with a warning and the pitch applied. A pitch rate only gimbal refuses every angle setpoint, on `gimbal/angle_cmd`, `gimbal/angle`, `gimbal/set_angle`, `gimbal/move_relative` and `gimbal/point`, with `refused - pitch rate only on <model>. Send a pitch rate, or up, center or down.`
 
@@ -96,7 +94,6 @@ The node publishes these topics per camera.
 | `camera/settings` | CameraSettings | reliable, transient local, depth 1 | per key | settings | every profile setting with the value read from the camera, allowed values, unit, label and lens |
 | `camera/zoom` | ZoomState | reliable, transient local, depth 1 | step, factor, deg, camera frame | zoom steps | zoom kind (`KIND_DIGITAL`, `KIND_HYBRID`, `KIND_OPTICAL`), step, largest step, factor, lens, field of view |
 | `camera/image_captured` | ImageCaptured | reliable, depth 10 | deg, camera frame | all | one message per photo: `card` and `host` as `STATE_*`, the host files, the camera orientation, `geotagged` where the camera tagged it with the autopilot position; position NaN |
-| `camera/track/status` | TrackStatus | reliable, depth 10 | 0 to 1, deg, stream optical frame | image tracker | state, mode, box, confidence; `source` `top` or `ai` |
 | `camera/track/targets` | TrackTargets | reliable, depth 10 | 0 to 1, stream optical frame | AI targets | detected targets with class and confidence |
 | `rangefinder/range` | sensor_msgs/Range | reliable, depth 10 | m, rangefinder frame | rangefinder | each laser range read, every 500 ms while the rangefinder is on; +inf when out of range |
 | `camera/landing` | LandingDetection | reliable, depth 10 | 0 to 1, deg, visible optical frame | landing | each precise landing result: tag areas, centre, offset angles; NaN where the camera reports none |
@@ -107,7 +104,6 @@ The node publishes these topics per camera.
 
 The `gimbal/state` field `condition` carries the gimbal watch as one of `CONDITION_UNKNOWN`, `CONDITION_HOLDING`, `CONDITION_NOT_HOLDING`, `CONDITION_PROTECTION` (the motors stopped because the gimbal's motion is blocked), `CONDITION_REPEATING_SETUP`, `CONDITION_NO_ATTITUDE`, `CONDITION_SETTLING`, `CONDITION_CALIBRATING`, `CONDITION_SELF_TEST`, `CONDITION_LIMIT_WARNING` or `CONDITION_BOOT_MODE`; `condition_reported` is true where the camera reported it and false where the watch derived it.
 
-On a model without the AI tracker, `camera/track/status` reports `IDLE` and `COMMANDED` with the commanded point and `feedback_available` false; `TRACKING`, `LOST`, the box and the confidence come from the AI channel.
 
 The `status` entry is named after the namespace without its leading `/`, `skydroid/<camera>` by default, with the model as hardware id. Its level is ERROR while the camera link is down or a gimbal fault is present (motion blocked, not holding, repeating its setup, no attitude), WARN when the attitude stream is more than 1 s old, else OK.
 
@@ -252,7 +248,7 @@ These keys belong to the camera and apply to commands from every surface.
 | `gimbal.mount` | string | profile first mode | | `hoisted` (Standard), `inverted` or `nose` per `gimbal/info` `mount_modes`; written by the mount control and `gimbal/set_mount` |
 | `gimbal.follow_mode` | string | follow | | Follow or Lock as last set |
 | `zoom.continuous_hz` | double | 25.0 | Hz | DZM step rate of continuous zoom |
-| `zoom.cmd_timeout_s` | double | 0.5 | s | `camera/zoom_rate` silence that stops the zoom |
+| `zoom.cmd_timeout_s` | double | 0.5 | s | command silence that stops a continuous zoom |
 | `rangefinder.enabled` | bool | false | | true reads the laser range every 500 ms; written by the rangefinder switch and `rangefinder/enable` |
 | `capture.geotag_on_camera` | bool | false | | captures through the AI channel with the autopilot position (c14, MAVLink on) |
 | `recording.card` | bool | true | | Camera SD card ticked: photos and recordings that name no target go to the card |

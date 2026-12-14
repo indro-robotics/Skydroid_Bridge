@@ -50,16 +50,12 @@ CATALOGUE = (
     Entity('camera/settings', TOPIC_OUT, 'CameraSettings', 'camera:settings', 'Every camera setting and its value.'),
     Entity('camera/zoom', TOPIC_OUT, 'ZoomState', 'camera:zoom_steps', 'Zoom step, factor, lens and field of view.'),
     Entity('camera/image_captured', TOPIC_OUT, 'ImageCaptured', 'camera:capture', 'One message per photo.'),
-    Entity('camera/track/status', TOPIC_OUT, 'TrackStatus', 'camera:track_status', 'Image tracker state and box.'),
     Entity('camera/track/targets', TOPIC_OUT, 'TrackTargets', 'camera:track_targets', 'Targets the camera detects.'),
     Entity('camera/landing', TOPIC_OUT, 'LandingDetection', 'camera:landing', 'Precise landing result.'),
     Entity('rangefinder/range', TOPIC_OUT, 'sensor_msgs/Range', 'camera:rangefinder', 'Each laser range read.'),
     Entity('rangefinder/target', TOPIC_OUT, 'geometry_msgs/PointStamped', 'camera:rangefinder',
            'Ranged point in the world frame.'),
     Entity('zoom_cmd', TOPIC_IN, 'std_msgs/String', 'camera:zoom', 'Zoom preset by name.'),
-    Entity('camera/zoom_rate', TOPIC_IN, 'std_msgs/Float32', 'camera:zoom', 'Continuous zoom rate.'),
-    Entity('camera/track/point', TOPIC_IN, 'geometry_msgs/Point', 'camera:track_point',
-           'Starts the image tracker at a point.'),
     Entity('capture', SERVICE, 'std_srvs/Trigger', 'camera:capture', 'One photo on the ticked targets.'),
     Entity('camera/capture', SERVICE, 'Capture', 'camera:capture', 'Photos at an interval.'),
     Entity('camera/capture_stop', SERVICE, 'std_srvs/Trigger', 'camera:capture', 'Ends an interval capture.'),
@@ -123,6 +119,8 @@ STREAM_NAMES = (('image_raw', TOPIC_OUT), ('image_raw/compressed', TOPIC_OUT), (
                 ('packets', TOPIC_OUT), ('alive', TOPIC_OUT), ('video/status', SERVICE))
 # Stream names of earlier versions; a camera file may still list them in ros.names or ros.off.
 RETIRED_STREAM_NAMES = ('set_camera_info',)
+# Names of earlier versions outside the streams.
+RETIRED_NAMES = ('camera/track/point', 'camera/track/status', 'camera/zoom_rate')
 # The switch of each stream name: a video.streams.<stream> key, off for a ros.off entry, '' for none.
 STREAM_SWITCH = {'image_raw': 'raw', 'image_raw/compressed': 'compressed', 'camera_info': 'off', 'packets': 'packets',
                  'alive': 'off', 'video/status': 'off'}
@@ -332,8 +330,11 @@ def rename_keys(profile) -> tuple:
 
 
 def retired(key) -> bool:
-    """True for a ros.names key or ros.off entry of an earlier version: <stream>/<retired stream name>."""
-    return isinstance(key, str) and key.rpartition('/')[2] in RETIRED_STREAM_NAMES and '/' in key
+    """True for a ros.names key or ros.off entry of an earlier version: a retired name or <stream>/<retired stream
+    name>."""
+    if not isinstance(key, str):
+        return False
+    return key in RETIRED_NAMES or (key.rpartition('/')[2] in RETIRED_STREAM_NAMES and '/' in key)
 
 
 def off_keys(profile) -> tuple:

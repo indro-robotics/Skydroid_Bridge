@@ -79,14 +79,6 @@
       "showFullMessageForDiff": false,
       "expansion": "auto"
     },
-    "RawMessages!track": {
-      "topicPath": "/skydroid/front/camera/track/status",
-      "diffEnabled": false,
-      "diffMethod": "custom",
-      "diffTopicPath": "",
-      "showFullMessageForDiff": false,
-      "expansion": "auto"
-    },
     "DiagnosticSummary!status": {
       "topicToRender": "/skydroid/front/status",
       "pinnedIds": [],
@@ -274,12 +266,7 @@
       },
       "second": {
         "direction": "column",
-        "first": {
-          "direction": "row",
-          "first": "RawMessages!camstatus",
-          "second": "RawMessages!track",
-          "splitPercentage": 50
-        },
+        "first": "RawMessages!camstatus",
         "second": "DiagnosticSummary!status",
         "splitPercentage": 60
       },

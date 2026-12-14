@@ -10,20 +10,20 @@ from pathlib import Path
 
 import numpy as np
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
-from geometry_msgs.msg import Point, PointStamped
+from geometry_msgs.msg import PointStamped
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Range
-from std_msgs.msg import Bool, Float32, String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool, Trigger
 
 from skydroid_msgs.action import PushFirmware
 from skydroid_msgs.msg import (CameraSettings, CameraStatus, CameraStream, FirmwareImage, FirmwareStatus,
                                ImageCaptured, LandingDetection, MediaFile, MediaResult, RecordingState, SettingValue,
-                               TrackStatus, TrackTarget, TrackTargets, ZoomState)
+                               TrackTarget, TrackTargets, ZoomState)
 from skydroid_msgs.srv import (Capture, CaptureTo, DeleteMedia, FetchMedia, GetFirmwareStatus, GetSetting,
                                GetSystemInfo, ListMedia, ListSettings, MeasureRange, RecordTo, SetNetwork, SetPalette,
                                SetSetting, SetSettings, SetZoom, TrackStart)
@@ -60,10 +60,6 @@ PALETTES = {
 # Target type codes differ from the ai_protocol.AI_CLASSES bit order.
 AI_CLASSES = {0: 'multi_rotor_drone', 1: 'fixed_wing_drone', 2: 'person', 3: 'car'}
 
-TRACK_STATES = {'idle': TrackStatus.STATE_IDLE, 'commanded': TrackStatus.STATE_COMMANDED,
-                'tracking': TrackStatus.STATE_TRACKING, 'lost': TrackStatus.STATE_LOST}
-TRACK_MODES = {'point': TrackStatus.MODE_POINT, 'rect': TrackStatus.MODE_RECTANGLE,
-               'rectangle': TrackStatus.MODE_RECTANGLE, 'index': TrackStatus.MODE_INDEX}
 STREAMS = {TrackStart.Request.STREAM_VISIBLE: 'visible', TrackStart.Request.STREAM_THERMAL: 'thermal'}
 
 AWB_NUDGES = ('plus', 'minus')
@@ -427,7 +423,6 @@ class RosCamera:
         self._settings_pub = pub(CameraSettings, 'camera/settings', LATCHED, 'settings')
         self._zoom_pub = pub(ZoomState, 'camera/zoom', LATCHED, 'zoom_steps')
         self._captured_pub = pub(ImageCaptured, 'camera/image_captured', 10, 'capture')
-        self._track_pub = pub(TrackStatus, 'camera/track/status', 10, 'track_status')
         self._targets_pub = pub(TrackTargets, 'camera/track/targets', 10, 'track_targets')
         self._landing_pub = pub(LandingDetection, 'camera/landing', 10, 'landing')
         self._range_pub = pub(Range, 'rangefinder/range', 10, 'rangefinder')
@@ -436,11 +431,6 @@ class RosCamera:
         g = self._cmd_group
         if has('zoom', 'zoom_cmd'):
             node.create_subscription(String, t('zoom_cmd'), self._on_zoom_cmd, 10, callback_group=g)
-        if has('zoom', 'camera/zoom_rate'):
-            # The camera's zoom command timeout stops a zoom rate without a newer message.
-            node.create_subscription(Float32, t('camera/zoom_rate'), self._on_zoom_rate, 10, callback_group=g)
-        if has('track_point', 'camera/track/point'):
-            node.create_subscription(Point, t('camera/track/point'), self._on_track_point, 10, callback_group=g)
 
         services = (
             ('capture', Trigger, 'capture', self._srv_capture_trigger),
@@ -522,18 +512,12 @@ class RosCamera:
             action.destroy()
 
     def attach_ai(self, channel):
-        """Routes the AI channel results into camera/track/status, camera/track/targets and camera/landing."""
+        """Routes the AI channel results into camera/track/targets and camera/landing."""
         self._ai = channel
         if not self.enabled:
             return
-        prev_result = getattr(channel, 'on_track_result', None)
         prev_targets = getattr(channel, 'on_targets', None)
         prev_landing = getattr(channel, 'on_landing', None)
-
-        def on_result(result):
-            if prev_result is not None:
-                prev_result(result)
-            self._on_ai_result(result)
 
         def on_targets(targets):
             if prev_targets is not None:
@@ -544,7 +528,6 @@ class RosCamera:
             if prev_landing is not None:
                 prev_landing(result)
             self._on_ai_landing(result)
-        channel.on_track_result = on_result
         channel.on_targets = on_targets
         if self._landing_pub is not None:
             channel.on_landing = on_landing
@@ -714,9 +697,6 @@ class RosCamera:
                 on = payload.get('recording') if isinstance(payload, dict) else payload
                 self._publish_recording(on)
                 self._publish_camera_status(self._state())
-            elif name == 'track':
-                if isinstance(payload, dict) and not (payload.get('source') == 'ai' and self._ai is not None):
-                    self._publish_track(payload)
             elif name == 'range':
                 metres = payload.get('range_m') if isinstance(payload, dict) else payload
                 self._publish_range(metres)
@@ -934,11 +914,6 @@ class RosCamera:
                               throttle_duration_sec=2.0)
             return
         self._guard('zoom_cmd', fn, arg)
-
-    def _on_zoom_rate(self, msg):
-        v = float(msg.data)
-        direction = 0 if not _finite(v) or v == 0.0 else (1 if v > 0.0 else -1)
-        self._guard('camera/zoom_rate', self.camera.zoom_continuous, direction)
 
     def _srv_set_zoom(self, req, resp):
         what = 'camera/set_zoom'
@@ -1371,33 +1346,6 @@ class RosCamera:
         if self._captured_pub is not None:
             self._captured_pub.publish(msg)
 
-    def _track_msg(self, d):
-        msg = TrackStatus()
-        msg.header.stamp = self._stamp()
-        stream = d.get('stream', TrackStart.Request.STREAM_VISIBLE)
-        stream = stream if isinstance(stream, str) else STREAMS.get(stream, 'visible')
-        msg.header.frame_id = self._frame(f'{stream or "visible"}_optical')
-        msg.state = TRACK_STATES.get(str(d.get('state', 'idle')).lower(), TrackStatus.STATE_IDLE)
-        msg.mode = TRACK_MODES.get(str(d.get('mode', 'point')).lower(), TrackStatus.MODE_POINT)
-        for f in ('x', 'y', 'x0', 'y0', 'x1', 'y1', 'confidence'):
-            setattr(msg, f, _f(d.get(f)))
-        msg.offset_yaw_deg, msg.offset_pitch_deg = flu_deg(d.get('offset_yaw_deg')), flu_deg(d.get('offset_pitch_deg'))
-        msg.source = str(d.get('source') or 'top')
-        msg.feedback_available = msg.source == 'ai'
-        return msg
-
-    def _publish_track(self, d):
-        if self._track_pub is not None:
-            self._track_pub.publish(self._track_msg(d))
-
-    def _on_ai_result(self, result):
-        if not self._alive():
-            return
-        d = dict(result)
-        d.setdefault('mode', 'rect')
-        d['source'] = 'ai'
-        self._publish_track(d)
-
     def _on_ai_targets(self, targets):
         if not self._alive():
             return
@@ -1433,14 +1381,6 @@ class RosCamera:
             setattr(msg, f, _f(angles[i] if i < len(angles) else None))
         self._landing_pub.publish(msg)
 
-    def _on_track_point(self, msg):
-        if not (0.0 <= msg.x <= 1.0 and 0.0 <= msg.y <= 1.0):
-            self._log.warning(f'{self._topic("camera/track/point")}  ({msg.x:.3f}, {msg.y:.3f}) outside the image. '
-                              'Send x and y from 0 to 1.', throttle_duration_sec=2.0)
-            return
-        if self._guard('camera/track/point', self.camera.track_point, msg.x, msg.y):
-            self._publish_track({'state': 'commanded', 'mode': 'point', 'x': msg.x, 'y': msg.y, 'source': 'top'})
-
     def _srv_track_start(self, req, resp):
         what = 'camera/track/start'
         resp.approximated = False
@@ -1453,30 +1393,24 @@ class RosCamera:
                     return self._refuse(resp, what, f'point ({req.x:.3f}, {req.y:.3f}) outside the image',
                                         'Send x and y from 0 to 1.')
                 self.camera.track_point(req.x, req.y)
-                d = {'state': 'commanded', 'mode': 'point', 'x': req.x, 'y': req.y}
             elif req.mode == TrackStart.Request.MODE_RECTANGLE:
                 box = (req.x0, req.y0, req.x1, req.y1)
                 if not all(0.0 <= v <= 1.0 for v in box) or req.x0 == req.x1 or req.y0 == req.y1:
                     return self._refuse(resp, what, 'rectangle outside the image or empty',
                                         'Send x0 y0 x1 y1 from 0 to 1 with nonzero size.')
                 resp.approximated = bool(self.camera.track_rect(*box))
-                d = {'state': 'commanded', 'mode': 'rect', 'x0': req.x0, 'y0': req.y0, 'x1': req.x1,
-                     'y1': req.y1, 'x': (req.x0 + req.x1) / 2.0, 'y': (req.y0 + req.y1) / 2.0}
             elif req.mode == TrackStart.Request.MODE_INDEX:
                 track_index = getattr(self.camera, 'track_index', None)
                 if track_index is None:
                     return self._refuse(resp, what, f'index tracking absent on {self.profile.model}',
                                         'Send MODE_POINT or MODE_RECTANGLE.')
                 track_index(int(req.index))
-                d = {'state': 'commanded', 'mode': 'index'}
             else:
                 return self._refuse(resp, what, f'mode {req.mode} unknown', 'Send one of TrackStart MODE_*.')
         except Exception as e:
             resp.success = False
             resp.message = self._failed(what, e)
             return resp
-        d.update(stream=stream, source='top')
-        self._publish_track(d)
         resp.success = True
         resp.message = f'{what}  rectangle sent as its centre point' if resp.approximated else ''
         return resp
@@ -1491,8 +1425,6 @@ class RosCamera:
             return resp
         resp.success = ok
         resp.message = f'{what}  ok' if ok else f'{what}  failed, {self._error()}'
-        if ok:
-            self._publish_track({'state': 'idle', 'source': 'top'})
         return resp
 
     def _srv_ai_enable(self, req, resp):
