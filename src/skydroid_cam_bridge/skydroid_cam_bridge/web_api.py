@@ -6131,7 +6131,7 @@ class WebApi:
             if h is not None and autopilot_link_active(h):
                 say('autopilot_link', f'{titles[cam]} autopilot link active.', cam)
         for unit, action in plan.adapters:
-            if action == 'off':
+            if action == 'off' and unit in ADAPTER_OFF_TEXTS:
                 say(f'{unit}_off', ADAPTER_OFF_TEXTS[unit])
             elif action == 'restart':
                 say(unit, self._restart_text(unit, st, plan))
@@ -6352,8 +6352,8 @@ AUTOPILOT_LINK_S = 5.0
 SERVICE_LABELS = {'ros': 'ROS service', 'mavlink': 'MAVLink service'}
 ROUTER_KEY_LABELS = {ROUTER_CONF_KEY: 'Router file', ROUTER_MANAGE_KEY: mavlink_router.MANAGE_LABEL}
 LINK_LABEL = 'MAVLink camera'
-ADAPTER_OFF_TEXTS = {'ros': "Every camera's ROS topics and services stop.",
-                     'mavlink': 'Autopilot and ground station lose every camera and gimbal.'}
+# MAVLink service off drops nothing a confirmation has to name.
+ADAPTER_OFF_TEXTS = {'ros': "Every camera's ROS topics and services stop."}
 # The GET /api/mavlink route field of each route key.
 ROUTE_FIELDS = {'mavlink.endpoint.port': 'port', 'mavlink.camera_component_id': 'camera_component_id',
                 'mavlink.gimbal_component_id': 'gimbal_component_id'}
@@ -7531,7 +7531,7 @@ CONTROL_TEXTS = (
     ('mavlink-camera-id', CAMERA_LABELS['mavlink.camera_component_id'], PLAIN_HELP['mavlink.camera_component_id']),
     ('mavlink-gimbal-id', CAMERA_LABELS['mavlink.gimbal_component_id'], PLAIN_HELP['mavlink.gimbal_component_id']),
     ('router-manage', mavlink_router.MANAGE_LABEL, ''),
-    ('names-gimbal', 'Gimbal', 'Gimbal topics, services and action. The TF frames stay.'),
+    ('names-gimbal', 'Gimbal Control / Topics', 'Gimbal topics, services and action. The TF frames stay.'),
     ('router-path', 'Router file', "Empty: the running router's file."),
     ('router-save', 'Save router file', 'The MAVLink router reads the file at its next start.'),
     ('router-restore', 'Restore router file', 'Also unlinks the MAVLink camera.'),

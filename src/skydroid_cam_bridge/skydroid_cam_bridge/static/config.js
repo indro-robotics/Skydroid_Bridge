@@ -3996,7 +3996,7 @@
         const waits = stableText(offList().filter((k) => gimbalKeys.indexOf(k) >= 0)) !==
           stableText(offNames(getPath(loaded[name], ['ros', 'off'])).filter((k) => gimbalKeys.indexOf(k) >= 0));
         return el('div', { class: 'field' + (waits ? ' changed' : ''), 'data-key': 'gimbal-names' }, [
-          el('label', { for: t.id, text: pageLabel('names-gimbal', 'Gimbal'), title: pageHelp('names-gimbal') || null }),
+          el('label', { for: t.id, text: pageLabel('names-gimbal', 'Gimbal Control / Topics'), title: pageHelp('names-gimbal') || null }),
           fieldBody([t])]);
       };
 
