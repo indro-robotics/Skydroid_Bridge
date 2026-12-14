@@ -17,7 +17,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Range
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, Trigger
 
 from skydroid_msgs.action import PushFirmware
@@ -46,7 +46,6 @@ RANGE_MIN_M, RANGE_MAX_M = (dm / 10.0 for dm in LASER_RANGE_DM)
 RANGE_FOV_RAD = 0.003
 
 ZOOM_PRESETS = {0: 'original', 1: '1x', 2: '2x', 3: '3x', 4: '4x'}
-ZOOM_CMD_PRESETS = ('original', '0x', '1x', '2x', '3x', '4x')
 
 PALETTES = {
     SetPalette.Request.WHITE_HOT: 'white_hot', SetPalette.Request.SEPIA: 'sepia',
@@ -402,7 +401,6 @@ class RosCamera:
         if not self.enabled:
             return
 
-        self._cmd_group = MutuallyExclusiveCallbackGroup()
         self._srv_group = MutuallyExclusiveCallbackGroup()
         self._media_group = MutuallyExclusiveCallbackGroup()
         self._firmware_group = MutuallyExclusiveCallbackGroup()
@@ -426,10 +424,6 @@ class RosCamera:
         self._landing_pub = pub(LandingDetection, 'camera/landing', 10, 'landing')
         self._range_pub = pub(Range, 'rangefinder/range', 10, 'rangefinder')
         self._target_pub = pub(PointStamped, 'rangefinder/target', 10, 'rangefinder')
-
-        g = self._cmd_group
-        if has('zoom', 'zoom_cmd'):
-            node.create_subscription(String, t('zoom_cmd'), self._on_zoom_cmd, 10, callback_group=g)
 
         services = (
             ('capture', Trigger, 'capture', self._srv_capture_trigger),
@@ -892,25 +886,6 @@ class RosCamera:
             self._zoom_pub.publish(msg)
         return msg
 
-    def _on_zoom_cmd(self, msg):
-        cmd = msg.data.strip().lower()
-        if cmd in ZOOM_CMD_PRESETS and not self._features.get('zoom_steps'):
-            self._log.warning(f'{self._topic("zoom_cmd")}  {cmd} refused - {self.profile.model} zooms in and out only. '
-                              'Send in or out.', throttle_duration_sec=2.0)
-            return
-        if cmd in ZOOM_CMD_PRESETS:
-            fn, arg = self.camera.zoom_preset, ('original' if cmd == '0x' else cmd)
-        elif cmd in ('in', 'out'):
-            fn, arg = self.camera.zoom_step, cmd
-        elif cmd in ('tele', 'wide'):
-            fn, arg = self.camera.set_lens, cmd
-        else:
-            self._log.warning(f'{self._topic("zoom_cmd")}  {cmd!r} unknown, expected one of '
-                              f'{list(ZOOM_CMD_PRESETS) + ["in", "out", "tele", "wide"]}',
-                              throttle_duration_sec=2.0)
-            return
-        self._guard('zoom_cmd', fn, arg)
-
     def _srv_set_zoom(self, req, resp):
         what = 'camera/set_zoom'
         resp.step = 0
@@ -932,7 +907,7 @@ class RosCamera:
             elif req.type in (SetZoom.Request.TYPE_STEP, SetZoom.Request.TYPE_FACTOR, SetZoom.Request.TYPE_PERCENT):
                 if not step_max:
                     return self._refuse(resp, what, f'{self.profile.model} has no zoom step',
-                                        'Send TYPE_PRESET or zoom_cmd.')
+                                        'Send TYPE_PRESET.')
                 if req.type == SetZoom.Request.TYPE_STEP:
                     target = int(round(v)) if _finite(v) else None
                 elif req.type == SetZoom.Request.TYPE_PERCENT:

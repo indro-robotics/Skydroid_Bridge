@@ -91,7 +91,6 @@ Names are relative to the camera's Namespace, and the camera's parameters are na
 | `gimbal/angle_cmd` | topic in | y pitch, z yaw, vehicle frame |
 | `gimbal/angle` | topic in | angle in the vehicle or earth frame |
 | `gimbal/track` | topic in | gimbal pointed at a 3D point in any TF frame |
-| `zoom_cmd`, `camera/zoom_rate` | topic in | zoom preset or continuous zoom |
 | `gimbal/state` | topic out | gimbal attitude, heading, mode, gimbal condition |
 | `camera/status` | topic out | link, model, recording, SD card |
 | `camera/zoom` | topic out | zoom step, factor, field of view |
@@ -104,7 +103,6 @@ Names are relative to the camera's Namespace, and the camera's parameters are na
 | `gimbal/stop` | service | halts motion, ends any pointing mode |
 | `capture`, `record` | service | photo, recording on or off on the camera's ticked targets |
 | `camera/set_zoom`, `camera/set_setting` | service | zoom target, one camera setting |
-| `camera/track/start`, `camera/track/stop` | service | the camera's image tracker |
 
 ```bash
 ros2 topic pub --once /skydroid/<camera>/gimbal/angle_cmd geometry_msgs/msg/Vector3 "{x: 0.0, y: 45.0, z: -30.0}"

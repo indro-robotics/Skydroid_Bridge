@@ -55,7 +55,6 @@ CATALOGUE = (
     Entity('rangefinder/range', TOPIC_OUT, 'sensor_msgs/Range', 'camera:rangefinder', 'Each laser range read.'),
     Entity('rangefinder/target', TOPIC_OUT, 'geometry_msgs/PointStamped', 'camera:rangefinder',
            'Ranged point in the world frame.'),
-    Entity('zoom_cmd', TOPIC_IN, 'std_msgs/String', 'camera:zoom', 'Zoom preset by name.'),
     Entity('capture', SERVICE, 'std_srvs/Trigger', 'camera:capture', 'One photo on the ticked targets.'),
     Entity('camera/capture', SERVICE, 'Capture', 'camera:capture', 'Photos at an interval.'),
     Entity('camera/capture_stop', SERVICE, 'std_srvs/Trigger', 'camera:capture', 'Ends an interval capture.'),
@@ -118,7 +117,7 @@ STREAM_NAMES = (('image_raw', TOPIC_OUT), ('image_raw/compressed', TOPIC_OUT), (
 RETIRED_STREAM_NAMES = ('set_camera_info',)
 # Names of earlier versions outside the streams.
 RETIRED_NAMES = ('camera/track/point', 'camera/track/status', 'camera/zoom_rate', 'camera/track/start',
-                 'camera/track/stop', 'camera/track/ai_enable')
+                 'camera/track/stop', 'camera/track/ai_enable', 'zoom_cmd')
 # The switch of each stream name: a video.streams.<stream> key, off for a ros.off entry, '' for none.
 STREAM_SWITCH = {'image_raw': 'raw', 'image_raw/compressed': 'compressed', 'camera_info': 'off', 'packets': 'packets',
                  'alive': 'off', 'video/status': 'off'}

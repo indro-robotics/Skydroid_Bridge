@@ -65,7 +65,6 @@ The node subscribes to these topics per camera, each reliable with depth 10 unle
 | `gimbal/angle` | GimbalAngleCmd | deg, `FRAME_VEHICLE` or `FRAME_EARTH` | angle; yaw for `FRAME_EARTH` | angle target; `slew_dps` 0 or NaN uses `gimbal.slew_dps` |
 | `gimbal/track` | geometry_msgs/PointStamped | m, `header.frame_id`; reliable, depth 1 | yaw | points the gimbal at the point ([Point tracking](#point-tracking)) |
 | `gimbal/ptz` | std_msgs/String | PTZ name | gimbal | sends one PTZ code |
-| `zoom_cmd` | std_msgs/String | preset name | zoom; presets zoom steps; `tele`, `wide` lens | `original` (alias `0x`), `1x` to `4x`, `in`, `out`, `tele`, `wide` |
 
 A yaw value sent to a pitch-only gimbal is dropped with a warning and the pitch applied. A pitch rate only gimbal refuses every angle setpoint, on `gimbal/angle_cmd`, `gimbal/angle`, `gimbal/set_angle`, `gimbal/move_relative` and `gimbal/point`, with `refused - pitch rate only on <model>. Send a pitch rate, or up, center or down.`
 
